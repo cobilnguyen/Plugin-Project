@@ -1,0 +1,102 @@
+{
+	Tools = ordered() {
+		DropTestReframe360 = GroupOperator {
+			Inputs = ordered() {
+				MainInput1 = InstanceInput {
+					SourceOp = "kvrReframe360Ultra",
+					Source = "Image",
+				},
+				Input2 = InstanceInput {
+					SourceOp = "kvrReframe360Ultra",
+					Source = "Label",
+				},
+				Input3 = InstanceInput {
+					SourceOp = "kvrReframe360Ultra",
+					Source = "FieldOfView",
+					Default = 1,
+				},
+				Input4 = InstanceInput {
+					SourceOp = "kvrReframe360Ultra",
+					Source = "Pitch",
+					Default = 0,
+				},
+				Input5 = InstanceInput {
+					SourceOp = "kvrReframe360Ultra",
+					Source = "Yaw",
+					Default = 0,
+				},
+				Input6 = InstanceInput {
+					SourceOp = "kvrReframe360Ultra",
+					Source = "Roll",
+					Default = 0,
+				},
+				Input7 = InstanceInput {
+					SourceOp = "kvrReframe360Ultra",
+					Source = "RectilinearProjection",
+					Default = 1,
+				},
+				Input8 = InstanceInput {
+					SourceOp = "kvrReframe360Ultra",
+					Source = "TinyPlanet",
+					Default = 0,
+				},
+				Input9 = InstanceInput {
+					SourceOp = "kvrReframe360Ultra",
+					Source = "Stereo",
+					Default = 0,
+				},
+				Input10 = InstanceInput {
+					SourceOp = "kvrReframe360Ultra",
+					Source = "Edges",
+					Default = 1,
+				},
+				Input11 = InstanceInput {
+					SourceOp = "kvrReframe360Ultra",
+					Source = "AutoResolution",
+					Default = 1,
+				},
+				Input1 = InstanceInput {
+					SourceOp = "kvrReframe360Ultra",
+					Source = "EffectMask",
+				}
+			},
+			Outputs = {
+				MainOutput1 = InstanceOutput {
+					SourceOp = "kvrReframe360Ultra",
+					Source = "Output",
+				}
+			},
+			ViewInfo = GroupInfo { Pos = { 0, 0 } },
+			Tools = ordered() {
+				kvrReframe360Ultra = Fuse.kvrReframe360Ultra {
+					CtrlWZoom = false,
+					NameSet = true,
+					Inputs = {
+						FieldOfView = Input { Value = 1, },
+						Yaw = Input { SourceOp = "DropTestYaw", Source = "Value", },
+						RectilinearProjection = Input { Value = 1, },
+						TinyPlanet = Input { Value = 0, },
+						AutoResolution = Input { Value = 1, },
+						Edges = Input { Value = 1, },
+					},
+					ViewInfo = OperatorInfo { Pos = { 323.667, 48.8939 } },
+					Version = 450
+				},
+				DropTestYaw = BezierSpline {
+					SplineColor = { Red = 250, Green = 128, Blue = 20 },
+					NameSet = true,
+					KeyFrames = {
+						[0] = { 0, RH = { 8, 0 }, },
+						[24] = { 0, LH = { 16, 0 }, RH = { 28, 0 }, },
+						[36] = { 90, LH = { 32, 90 }, RH = { 44, 90 }, },
+						[60] = { 90, LH = { 52, 90 }, RH = { 64, 90 }, },
+						[72] = { 180, LH = { 68, 180 }, RH = { 80, 180 }, },
+						[96] = { 180, LH = { 88, 180 }, RH = { 100, 180 }, },
+						[108] = { 270, LH = { 104, 270 }, },
+					}
+				}
+			},
+		}
+	},
+	ActiveTool = "DropTestReframe360"
+}

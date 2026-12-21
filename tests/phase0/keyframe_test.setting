@@ -1,0 +1,34 @@
+{
+	Tools = ordered() {
+		DropTest = Fuse.kvrReframe360Ultra {
+			NameSet = true,
+			Inputs = {
+				FieldOfView = Input { Value = 1, },
+				Yaw = Input {
+					SourceOp = "DropTestYaw",
+					Source = "Value",
+				},
+				RectilinearProjection = Input { Value = 1, },
+				TinyPlanet = Input { Value = 0, },
+				AutoResolution = Input { Value = 1, },
+				Width = Input { Value = 1920, },
+				Height = Input { Value = 1080, },
+				Edges = Input { Value = 1, },
+			},
+			ViewInfo = OperatorInfo { Pos = { 220, 0 } },
+		},
+		DropTestYaw = BezierSpline {
+			SplineColor = { Red = 250, Green = 128, Blue = 20 },
+			NameSet = true,
+			KeyFrames = {
+				[0] = { 0, RH = { 8, 0 }, },
+				[24] = { 0, LH = { 16, 0 }, RH = { 28, 0 }, },
+				[36] = { 90, LH = { 32, 90 }, RH = { 44, 90 }, },
+				[60] = { 90, LH = { 52, 90 }, RH = { 64, 90 }, },
+				[72] = { 180, LH = { 68, 180 }, RH = { 80, 180 }, },
+				[96] = { 180, LH = { 88, 180 }, RH = { 100, 180 }, },
+				[108] = { 270, LH = { 104, 270 }, },
+			}
+		}
+	}
+}

@@ -1,0 +1,12 @@
+.DS_Store
+__pycache__/
+.venv/
+
+# Footage and audio are too large for GitHub
+*.mp4
+*.mov
+*.insv
+*.360
+*.wav
+*.mp3
+*.m4a
