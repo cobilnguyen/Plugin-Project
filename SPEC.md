@@ -175,7 +175,7 @@ The detector must stay open to change for as long as the plugin is used. Each re
 - **Versioning:** raise `VERSION` in `drop_finder.py` whenever detection changes.
 - **Replaceable algorithm (to build in phase 2):** move detection into its own module with one entry point: audio in, list of drops out (time, a label such as breakdown length, and optional measurements). The review screen, `drops.csv`, evaluation and keyframes then work with any detector, such as a new rule set, a mixer-audio version or a trained model. The settings file names the detector to use.
 - **Saving a review as test data (to build in phase 2):** a review screen button, or `--add-to-evaluation`, copies the reviewed `drops.csv` into `evaluation/sets/` and lists it, so updating the test data doesn't depend on remembering to do it.
-- **Learning from reviews (phase 6):** the detector doesn't learn by itself. Once there are about 3 to 5 reviewed sets, an automatic tuning script searches settings against all of them and proposes a new `settings.json`, for example the most drops found with at most 1 in 3 false. With 10 or more sets, a small model trained on the yes/no choices can rank or pre-mark candidates. Either result is accepted only if `evaluate.py` shows it better over all sets. Learning can't find drops the measurements don't show: about half the misses in `HeTheySet.mp4` have almost no bass change, so those need a new measurement, not more training.
+- **The detector doesn't learn by itself.** Automatic tuning and a trained scorer are ideas for after all phases (section 10).
 
 ## 6. Workflow
 
@@ -228,7 +228,6 @@ Work stops at every checkpoint. The next phase starts only after the owner has r
 | **3. Reframe Fuse** | Views A to H, home and drop views, position, 16:9 and 9:16, as an Edit page effect | Picture quality and movement in Resolve |
 | **4. Keyframes** | Turning `drops.csv` into an effect to drag onto the clip | A full edit: moves land on the drops in both formats |
 | **5. Sharing** | Installer, install guide, licence and credits. The review screen and evaluation tools are included | Install on a Mac that has never had the tool |
-| **6. Learning from reviews** | Automatic tuning over all reviewed sets, then a trained scorer once there is enough data. Starts once there are 3 to 5 reviewed sets | Evaluation results before and after, over every set |
 
 **Phase 0 results (2026-12-21, Resolve 21.2 on an M1)**
 
@@ -263,7 +262,14 @@ To check in phase 2: `afconvert` may read only the first audio track of a video,
 
 ## 10. After all phases: ideas to act on later
 
-Not scheduled. Revisit once phases 0 to 6 are done. Nothing here is decided.
+Not scheduled. Revisit once phases 0 to 5 are done. Nothing here is decided.
+
+**Learning from reviews**
+
+- Once there are about 3 to 5 reviewed sets, an automatic tuning script searches settings against all of them and proposes a new `settings.json`, for example the most drops found with at most 1 in 3 false.
+- With 10 or more sets, a small model trained on the yes/no choices can rank or pre-mark candidates.
+- Either result is accepted only if `evaluate.py` shows it better over all sets, with evaluation results before and after.
+- Learning can't find drops the measurements don't show: about half the misses in `HeTheySet.mp4` have almost no bass change, so those need a new measurement, not more training.
 
 **Collecting reviewed sets from other users**
 
@@ -298,4 +304,4 @@ Not scheduled. Revisit once phases 0 to 6 are done. Nothing here is decided.
 
 1. Confirm the camera model, and whether 5.7K or 8K 360 recording is practical for full sets.
 2. Is Windows support wanted after version 1, now that others will use it?
-3. Whether to collect other users' reviewed sets, and whether to use the owner's own music files as data: see section 10, after all phases.
+3. Whether to tune the detector automatically or train a scorer from reviews, whether to collect other users' reviewed sets, and whether to use the owner's own music files as data: see section 10, after all phases.
