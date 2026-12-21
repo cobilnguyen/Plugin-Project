@@ -4,7 +4,7 @@ Draft 4, 2026-12-21. Target: DaVinci Resolve 21.2 (free edition), macOS, Apple S
 
 ## 1. Goal
 
-Turn a 360 video of a DJ set into a normal flat video whose camera moves to a new angle on each drop.
+Turn a 360 video of a DJ set into a normal flat video. The camera stays on the DJ, moves to another angle (such as the crowd) on a drop, then returns to the DJ after a set time.
 
 The editor chooses the angles once (DJ, crowd, decks, wide). The tool finds the drops in the audio and places keyframes that move between those angles. The keyframes stay editable.
 
@@ -50,24 +50,39 @@ Edit page effects are text files in Resolve's templates folder, so the Drop Find
 
 | Control | Purpose |
 |---|---|
-| Views A to H | Each stores yaw, pitch and roll, plus two fields of view: one for horizontal video, one for vertical |
-| Edit View | Shows one view full-time while you adjust it |
-| Sequence | Order of angles, for example `A,B,A,C` (repeats) |
-| Position | **The keyframed control.** 1 = first angle in the sequence, 2 = second, and so on. 1.5 = halfway through a move |
+| **View A** | The DJ. The camera starts here and returns here after every drop |
+| **View B** | The crowd. Where the camera goes on a drop |
+| Views C to H | Optional extra angles, such as decks or a wide shot |
+| Settings for each view | Each stores yaw, pitch and roll, plus two fields of view: one for horizontal video, one for vertical |
+| Edit View | Off, or A to H. Shows that view full-time while you aim it |
+| Home view | The view the camera returns to. View A (the DJ) by default |
+| Drop views | Where drops go. `B` by default (always the crowd); `B,C,D` takes turns, returning home in between |
+| Position | **The keyframed control, filled in by the Drop Finder.** 1 = home, 2 = first drop, 3 = home, 4 = second drop, and so on: odd numbers are always home. 1.5 = halfway through a move |
+| Turn direction | Shortest (default), Left or Right: which way the camera turns when leaving home. It returns the same way it came |
 | Projection | Flat, with optional tiny planet |
 | Output size | Matches the timeline by default, and picks the horizontal or vertical field of view from its shape; can be set by hand |
 
 The effect works with any source resolution and frame rate, with nothing to set.
 
+**Setting View A (DJ) and View B (crowd)**
+
+1. Set Edit View to A. Use the yaw, pitch, roll and field of view sliders to frame the DJ.
+2. Set Edit View to B and frame the crowd the same way.
+3. Set Edit View to Off. The camera now follows the keyframes.
+
+Views are saved with the clip and can be changed at any time, before or after the keyframes are made. Aiming a view never adds keyframes.
+
 Only Position is keyframed, which means:
 
-- Changing view B updates every move to or from B. No new analysis is needed.
+- Changing View B updates every move to or from the crowd. No new analysis is needed.
 - Sliding a pair of keyframes retimes that move.
 
 **Motion rules**
 
-- Moves take the shortest way round: 170° to -170° turns 20°, not 340°.
-- Rotation is interpolated as a whole (quaternions), so diagonal moves stay smooth.
+- By default, moves take the shortest way round: 170° to -170° turns 20°, not 340°.
+- If two views are within 5° of directly opposite, Shortest always turns right, so it never varies between drops.
+- Left and Right force the direction, even if it's the longer way.
+- Moves stay smooth when yaw, pitch and roll change together, with the horizon level throughout if both views are level.
 - No visible seam or gap where the left and right edges of the 360 image meet. KartaVR's effect leaves a 40° gap when its output shape (16:9) differs from the source shape (2:1). Ours must read the source by its own size, never the output's, and is tested with 2:1 video going to both 16:9 and 9:16.
 
 ## 5. Drop Finder
@@ -112,9 +127,19 @@ These are starting guesses, to be tuned on real sets.
 
 **Keyframes for each accepted drop**
 
-- Position holds at N until the move starts, then reaches N+1 at the end.
-- **The move finishes exactly on the drop.** By default it starts 0.5 s before, with ease in/out.
-- `--duration` changes the length of the move and still finishes on the drop. `--duration 0` makes a hard cut on the drop.
+1. The camera holds on the home view, View A (the DJ).
+2. It moves to View B (the crowd), or the next drop view if there are several, and **lands exactly on the drop**. By default the move starts 0.5 s before, with ease in/out.
+3. It stays there for the **hold time**, counted from the drop.
+4. It moves back to the home view, starting when the hold time ends.
+
+| Setting | Default | Purpose |
+|---|---|---|
+| `--hold` | 15 s | How long to stay before returning to the DJ |
+| `--duration` | 0.5 s | Length of each move. `0` makes a hard cut |
+
+- **Not every drop has to move the camera.** Only drops marked yes in `drops.csv` do. A `hold` column there can override the hold time for a single drop.
+- **If another accepted drop comes before the camera is back home,** it stays where it is and the hold time starts again from the new drop. It never jumps between drop views without going home first.
+- If the video ends during a hold, there is no return move.
 
 ## 6. Workflow
 
@@ -122,7 +147,7 @@ These are starting guesses, to be tuned on real sets.
 2. Run the Drop Finder on the video, plus the mixer recording if you have one, and review `drops.csv`.
 3. Generate the effect. It is saved to Resolve's effects folder; restart Resolve if it doesn't appear.
 4. Put the **uncut** clip on the timeline and drag the effect onto it.
-5. Set views A to H and the sequence, then play it back.
+5. Set View A (DJ) and View B (crowd), then play it back.
 
 Trim after this step.
 
@@ -146,6 +171,8 @@ The effect accepts any of these, but it can't add detail. 4K 360 footage will lo
 ## 8. Done when
 
 - **Reframing:** matches KartaVR's node at the same angle, with no seam or tilt errors.
+- **Views:** a user can set View A (DJ) and View B (crowd) with sliders only, and changing either one updates every move without new keyframes.
+- **Return:** after every drop move, the camera is back on the home view at the hold time plus the move length, within 1 frame. Tested with drops closer together than the hold time, and near the end of the video.
 - **Formats:** the same node gives correct 16:9 and 9:16 results without new keyframes.
 - **Detection:** on at least three real sets with drops marked by hand, finds 85% of drops with at most 1 in 5 false using mixer audio. For camera audio, the first target is 70% found with at most 1 in 3 false, checked in phase 1 against the owner's drop times and revised from there.
 - **Sync:** mixer and camera audio line up within 1 frame at every point checked, whatever the set's length.
@@ -162,7 +189,7 @@ Work stops at every checkpoint. The next phase starts only after the owner has r
 | **0. Risk tests** | Keyframed test node and checklist in `tests/phase0/`, run on a real 360 set | Results of the five tests in Resolve |
 | **1. Drop Finder** | Bass analysis, `drops.csv`, review page. Built and tuned first on camera audio (`HeTheySet.mp4`) | Detected drops against drops you hear in a real set |
 | **2. Mixer audio** | Lining up a mixer recording with the camera audio, and tuning detection for it. Needs a set with both | Sync at several points through a full set |
-| **3. Reframe Fuse** | Views A to H, sequence, position, 16:9 and 9:16, as an Edit page effect | Picture quality and movement in Resolve |
+| **3. Reframe Fuse** | Views A to H, home and drop views, position, 16:9 and 9:16, as an Edit page effect | Picture quality and movement in Resolve |
 | **4. Keyframes** | Turning `drops.csv` into an effect to drag onto the clip | A full edit: moves land on the drops in both formats |
 | **5. Sharing** | Installer, install guide, licence and credits | Install on a Mac that has never had the tool |
 
@@ -183,6 +210,8 @@ Forcing a 16:9 output in KartaVR's effect splits the picture behind the camera. 
 - Main camera: Insta360 (X4, to be confirmed), usually recorded in 4K at 24 fps. The plugin is not tied to any resolution or frame rate.
 - Mixer audio is the main source, with camera audio as the fallback.
 - Moves finish on the drop.
+- View A is the DJ (home) and View B is the crowd. Each accepted drop visits View B, or the next drop view, then returns after an adjustable hold time (15 s by default).
+- Turn direction can be set to Shortest, Left or Right.
 - Final videos are both horizontal (YouTube) and vertical (Instagram), from one set of keyframes.
 - The plugin will be shared for free, not sold. Licence: LGPL 3.0, crediting Stefan Sietzen, David Kohen and Andrew Hazelden if their Reframe360 code is used.
 
