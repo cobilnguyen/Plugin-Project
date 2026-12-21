@@ -87,10 +87,22 @@ Only Position is keyframed, which means:
 
 ## 5. Drop Finder
 
-**Input:** the 360 video, plus a mixer recording when there is one (WAV, MP3 or M4A).
+**Input:** the 360 video, plus a separate audio file if there is one (WAV, MP3, M4A or AIFF).
 
-- **Mixer recording (usual case):** drops are found in the mixer audio. The program lines it up with the video automatically by matching it against the camera's audio. It keeps checking the match through the set, because two devices can drift apart over time. `--offset` overrides the automatic result.
-- **Camera audio only (fallback):** loud venues and automatic gain can flatten the difference between quiet and loud bass. This mode therefore also compares bass with the rest of the sound, and uses looser limits. Expect more mistakes, so review matters more.
+**Choosing the audio (`--audio`):** sets are recorded in many ways, so the user picks which audio to analyze. It can come from:
+
+| Source | Examples |
+|---|---|
+| A track in the video | camera mic; mixer recorded straight into the camera; mixer plus a mic, mixed together |
+| One channel of a video track | mixer on the left channel, a mic on the right |
+| A separate file | mixer recording, or an external mic recorder |
+
+- **Listing:** `--list-audio` shows every audio track and channel in the video, plus any separate file, with a short sample of each so the user can tell them apart. It also flags when left and right carry different sources.
+- **Default:** the first audio track of the video, both channels mixed. Any other track, channel or file has to be chosen.
+- **Kind of sound:** each choice is marked `line` (mixer, direct and clean), `room` (camera or external mic, with echo, crowd and automatic gain) or `mixed` (both together). The kind selects the detection settings. `room` uses the camera-audio values tuned in phase 1, and `line` gets its own in phase 2. The program suggests a kind from the source, and the user can change it.
+- **Sync:** only a separate file needs it. The program lines it up with the video's own audio automatically and keeps checking the match through the set, because two devices can drift apart over time. `--offset` overrides the automatic result. If the video has no audio to match against, `--offset` is required.
+- **Recorded:** the chosen source and kind are saved in `settings.json`, shown on the review screen, and kept with each evaluation set, so results are compared by kind of sound.
+- **Room audio:** loud venues and automatic gain can flatten the difference between quiet and loud bass. Room settings therefore also compare bass with the rest of the sound, and use looser limits. Expect more mistakes, so review matters more.
 
 **Frame rate:** keyframes are stored by frame number, so the program reads the frame rate from the video file. You only enter it (`--fps`) if the timeline runs at a different rate from the clip.
 
@@ -98,32 +110,42 @@ Only Position is keyframed, which means:
 
 - Audio is read in small pieces, so memory use doesn't grow with length.
 - Each keyframe is calculated directly from the drop's time and the exact frame rate (for example 30000/1001, not 29.97), so rounding errors can't add up.
-- Mixer sync is checked at regular points through the whole set, and drift is corrected between them.
+- When the audio is a separate file, sync is checked at regular points through the whole set, and drift is corrected between them.
 
 **What counts as a drop:** a stretch with little bass, followed by a fast rise to strong bass that lasts.
 
-**Method**
+**Method** (revised in phase 1: RMS spike over a slow baseline)
 
-1. Convert to mono and isolate 30 to 150 Hz (kick and sub-bass).
-2. Measure bass level every 10 ms, smoothed over about 400 ms.
-3. Compare it with the typical loud level of the surrounding minutes, so quiet and loud parts of a set are treated alike.
-4. Mark a drop when all the conditions below are met.
+1. Convert to mono and measure power every 10 ms in three bands: bass (30 to 150 Hz), sub-bass (30 to 60 Hz) and the rest (150 to 5500 Hz).
+2. For bass and sub-bass, compute a **fast RMS** (0.4 s) and a **slow baseline** (RMS of the 8, 4 or 2 s ending 0.5 s earlier). Both are in dB against the typical loud level of the surrounding 5 minutes, so quiet and loud parts of a set are treated alike.
+3. Mark a possible drop when the bass spikes above a low baseline, and the sub-bass confirms it within half a second.
+4. Keep it if it also passes the checks below.
 5. Place the drop on the first strong bass hit, not on the smoothed curve.
 
-| Setting | Starting value |
+| Setting (camera audio) | Value |
 |---|---|
-| "Little bass" level | 12 dB or more below typical |
-| Minimum quiet time | 6 s (ignores blips under 0.5 s) |
-| "Lots of bass" level | within 4 dB of typical |
-| Maximum rise time | 1 s |
-| Bass must last | 4 s |
-| Minimum gap between moves | 20 s |
+| Long breakdown | 8 s baseline at least 8 dB below typical, spike at least 9 dB |
+| Medium breakdown | 4 s baseline at least 6 dB below typical, spike at least 6 dB |
+| Short breakdown | 2 s baseline at least 6 dB below typical, spike at least 6 dB |
+| Bass level reached | within 4 dB of typical |
+| Sub-bass level reached | within 8 dB of typical |
+| Sudden, not a slow fade-in | half-second bass peaks jump at least 4 dB in about 1 s |
+| Bass must last | at least 65% of the next 4 s, to allow gaps in a syncopated bassline |
+| Bass against the rest of the sound | gains at least 4 dB, which rejects whole-volume changes |
+| Minimum gap between drops | 8 s (a long-breakdown drop wins over a medium or short one) |
 
-These are starting guesses, to be tuned on real sets.
+In a first run, long-breakdown drops start as yes. Medium and short ones have a blank `accept`, which means "not reviewed" and doesn't move the camera. Running again keeps every choice and adds only new drops, as not reviewed. `--force` starts again from nothing. Line (mixer) audio will get its own values in phase 2.
 
-**Likely false hits:** quick bass swaps between tracks (handled by minimum quiet time), and a track starting after silence (listed, for you to accept or reject).
+**Likely false hits:** quick bass swaps between tracks (at most listed as short breakdowns), and a track starting after silence (listed, for you to accept or reject).
 
-**Review:** the program writes `drops.csv` with time, confidence and a yes/no column, plus a page showing the bass curve with drops marked. Edit the file, then generate keyframes.
+**Review screen (a feature of the plugin, not just a test tool):** the program writes `drops.csv` with time, breakdown length, a yes/no column and a hold column, plus a review page showing the bass curve with drops marked. `--review` opens it from a local server, so choices save straight to `drops.csv`. On the page you can:
+
+- play from just before any drop, or from anywhere on the curve
+- switch a drop between yes and no, with buttons or the Y and N keys
+- jump to the next unreviewed drop (U)
+- add a drop the detector missed, at the playhead (A)
+
+Then generate keyframes from the reviewed file. Every review also becomes test data for the detector (see below).
 
 **Keyframes for each accepted drop**
 
@@ -141,10 +163,24 @@ These are starting guesses, to be tuned on real sets.
 - **If another accepted drop comes before the camera is back home,** it stays where it is and the hold time starts again from the new drop. It never jumps between drop views without going home first.
 - If the video ends during a hold, there is no return move.
 
+### Updating the detector
+
+The detector must stay open to change for as long as the plugin is used. Each reviewed set should make it possible to improve it, without touching the review screen, the Fuse or the keyframe step.
+
+- **One contract:** everything after detection reads only `drops.csv` (time, breakdown, accept, hold). Any detector, or a hand-made file, works with the rest of the plugin.
+- **Settings file:** every detection value is in `Settings` in `drop_finder.py`. `--settings file.json` overrides any of them, and unknown names are refused. Each run saves the settings and detector version it used as `settings.json` next to `drops.csv`.
+- **Searches are a list.** Each search has a name, baseline length, breakdown level and spike size, so a search can be added, removed or retuned in the settings file alone.
+- **Reviews are kept.** Rerunning with new settings keeps every yes, no, hold and hand-added drop, and adds only new detections, as not reviewed.
+- **Reviewed sets are the test data.** Copy a reviewed `drops.csv` into `evaluation/sets/` and list it with its video in `evaluation/sets.json`. `evaluation/evaluate.py` then reports found, false and missed drops over all sets for any settings file. `--explain` shows which rule rejected each missed drop, and `--list` names the false hits. Change the detector only if the result improves over all sets, not just one.
+- **Versioning:** raise `VERSION` in `drop_finder.py` whenever detection changes.
+- **Replaceable algorithm (to build in phase 2):** move detection into its own module with one entry point: audio in, list of drops out (time, a label such as breakdown length, and optional measurements). The review screen, `drops.csv`, evaluation and keyframes then work with any detector, such as a new rule set, a mixer-audio version or a trained model. The settings file names the detector to use.
+- **Saving a review as test data (to build in phase 2):** a review screen button, or `--add-to-evaluation`, copies the reviewed `drops.csv` into `evaluation/sets/` and lists it, so updating the test data doesn't depend on remembering to do it.
+- **Learning from reviews (phase 6):** the detector doesn't learn by itself. Once there are about 3 to 5 reviewed sets, an automatic tuning script searches settings against all of them and proposes a new `settings.json`, for example the most drops found with at most 1 in 3 false. With 10 or more sets, a small model trained on the yes/no choices can rank or pre-mark candidates. Either result is accepted only if `evaluate.py` shows it better over all sets. Learning can't find drops the measurements don't show: about half the misses in `HeTheySet.mp4` have almost no bass change, so those need a new measurement, not more training.
+
 ## 6. Workflow
 
 1. Export the 360 video as equirectangular MP4 or MOV.
-2. Run the Drop Finder on the video, plus the mixer recording if you have one, and review `drops.csv`.
+2. Run the Drop Finder on the video, choosing which audio to analyze (a track or channel of the video, or a separate file), and review the drops in the review screen. Add the reviewed set to the evaluation data.
 3. Generate the effect. It is saved to Resolve's effects folder; restart Resolve if it doesn't appear.
 4. Put the **uncut** clip on the timeline and drag the effect onto it.
 5. Set View A (DJ) and View B (crowd), then play it back.
@@ -174,8 +210,8 @@ The effect accepts any of these, but it can't add detail. 4K 360 footage will lo
 - **Views:** a user can set View A (DJ) and View B (crowd) with sliders only, and changing either one updates every move without new keyframes.
 - **Return:** after every drop move, the camera is back on the home view at the hold time plus the move length, within 1 frame. Tested with drops closer together than the hold time, and near the end of the video.
 - **Formats:** the same node gives correct 16:9 and 9:16 results without new keyframes.
-- **Detection:** on at least three real sets with drops marked by hand, finds 85% of drops with at most 1 in 5 false using mixer audio. For camera audio, the first target is 70% found with at most 1 in 3 false, checked in phase 1 against the owner's drop times and revised from there.
-- **Sync:** mixer and camera audio line up within 1 frame at every point checked, whatever the set's length.
+- **Detection:** on at least three real sets with drops marked by hand, finds 85% of drops with at most 1 in 5 false using line (mixer) audio. For room (camera or mic) audio, the first target is 70% found with at most 1 in 3 false, checked in phase 1 against the owner's drop times and revised from there.
+- **Sync:** a separate audio file lines up with the video within 1 frame at every point checked, whatever the set's length.
 - **Timing:** detected drops are within 50 ms of the marked ones.
 - **Moves:** keyframes land within 1 frame of the intended time anywhere in a clip of any length, including at 29.97 fps. Tested on real sets and on a generated 12-hour audio file with drops at known times.
 - **Speed:** analysis takes under 2 minutes per hour of audio, at any length. Our effect should play a 4320x2160, 24 fps clip at full speed on an M1, as KartaVR's does in phase 0.
@@ -188,10 +224,11 @@ Work stops at every checkpoint. The next phase starts only after the owner has r
 |---|---|---|
 | **0. Risk tests** | Keyframed test node and checklist in `tests/phase0/`, run on a real 360 set | Results of the five tests in Resolve |
 | **1. Drop Finder** | Bass analysis, `drops.csv`, review page. Built and tuned first on camera audio (`HeTheySet.mp4`) | Detected drops against drops you hear in a real set |
-| **2. Mixer audio** | Lining up a mixer recording with the camera audio, and tuning detection for it. Needs a set with both | Sync at several points through a full set |
+| **2. Audio sources** | Choosing the audio: tracks, channels or a separate file, and line, room or mixed. Syncing a separate file to the video. Detection settings for line audio. Needs a set with mixer audio, ideally one with mixer and mic on separate channels or files. Also: detection as a replaceable module, and saving a review as test data | Sync at several points through a full set, and detection on line audio |
 | **3. Reframe Fuse** | Views A to H, home and drop views, position, 16:9 and 9:16, as an Edit page effect | Picture quality and movement in Resolve |
 | **4. Keyframes** | Turning `drops.csv` into an effect to drag onto the clip | A full edit: moves land on the drops in both formats |
-| **5. Sharing** | Installer, install guide, licence and credits | Install on a Mac that has never had the tool |
+| **5. Sharing** | Installer, install guide, licence and credits. The review screen and evaluation tools are included | Install on a Mac that has never had the tool |
+| **6. Learning from reviews** | Automatic tuning over all reviewed sets, then a trained scorer once there is enough data. Starts once there are 3 to 5 reviewed sets | Evaluation results before and after, over every set |
 
 **Phase 0 results (2026-12-21, Resolve 21.2 on an M1)**
 
@@ -203,19 +240,62 @@ Work stops at every checkpoint. The next phase starts only after the owner has r
 
 Forcing a 16:9 output in KartaVR's effect splits the picture behind the camera. Leaving its Auto Resolution on fixes that, but gives a 2:1 picture with black bars, so our own effect must produce 16:9 and 9:16 itself.
 
-## 10. Decisions and open questions
+**Phase 1 results (2026-12-21, camera audio of `HeTheySet.mp4`, 1h56m; this is room audio)**
+
+- **Owner's full review (133 rows):** 85 real drops, of which 71 were detected (84%). 44 of the 115 detections were false (38%).
+
+  | Searches used | Real drops found | False hits |
+  |---|---|---|
+  | long | 42 (49%) | 7 of 49 (14%) |
+  | long + medium | 61 (72%) | 18 of 79 (23%) |
+  | long + medium + short | 71 (84%) | 44 of 115 (38%) |
+
+  Long + medium meets the camera-audio targets (70% found, at most 1 in 3 false). The short search adds 10 real drops for 26 false ones. All three stay on, because the review step catches false hits, but a missed drop has to be found by ear. Only long drops start as yes.
+- **14 drops were missed by every search.** About half have almost no change in bass level, so a bass detector can't find them; they need another cue. Most of the rest come close to the limits (breakdown 5 to 7 dB, spike 5 to 6 dB). One, 00:42:37, is rejected by the sudden-jump rule because the bass builds over about a second.
+- **Not changed after this review.** No measurement cleanly separates real short drops from false ones (10 against 26), and five long false hits are too few for a rule. Any change made only from this set would probably not carry over to other sets.
+- **The old confidence score was removed** after the first review: all 13 drops it pre-marked no were real, and all 5 false ones scored high.
+- **Generated audio, 1 and 12 hours:** every drop found, worst timing error 3 ms, no false hits from quick bass swaps, slow fade-ins or whole-volume dips. This shows timing holds over length, not that real drops are within 50 ms.
+- **Speed:** about 35 s to extract the audio once, then about 12 s to analyze. Peak memory was about 930 MB for 12 hours.
+- **Review page:** `drop_finder.py <video> --review` serves it at `http://localhost:8360`. Yes/No buttons or the Y and N keys save straight to `drops.csv`. "Add a drop here" marks one that was missed. Opened directly as a file, the page keeps choices in the browser and offers a `drops.csv` download instead. Embedded browsers can block the audio when the file is opened directly.
+- **Tested and not used: highs cut out, then a broadband hit** (STFT at 24 kHz, 2 to 10 kHz gap of a half-beat or a beat, then spectral flux in at least 5 of 6 bands; `tests/phase1/flux_experiment.py`). With a 10 dB gap it lands within 2 s of 5 of the 9 drops, but only 1 is within half a second of the bass hit; the rest are mostly fills nearby. Requiring it cuts the drops found from 8 to 4. Adding it, with a bass cut also required, gives 9 of 9 but 13 more candidates, and places 01:00:32 about 1 s early. On camera audio the highs rarely reach near-zero, probably because of crowd noise and room echo. Worth repeating on mixer audio in phase 2.
+
+To check in phase 2: `afconvert` may read only the first audio track of a video, so choosing another track or a channel may need a different reader (for example AVFoundation). Also, this file's audio track has 1024 priming samples in its edit list, but `afinfo` reports 2112. Drop times could therefore be up to 23 ms (about half a frame) early.
+
+## 10. After all phases: ideas to act on later
+
+Not scheduled. Revisit once phases 0 to 6 are done. Nothing here is decided.
+
+**Collecting reviewed sets from other users**
+
+- Collect measurements and reviews, not video or audio: sets are huge, the music is copyrighted, and camera audio records the crowd. A bundle holds the reviewed `drops.csv`, `settings.json`, band measurements every 10 ms (richer than today's detector needs, such as 8 bands plus high-frequency flux, so later detectors can still use old bundles), and a short form: audio source, genre, venue size, and whether the whole set was listened to. Optionally the 12 kHz analysis audio, with consent.
+- Collect through a separate GitHub data repository, by pull request or an issue form, under a free licence such as CC0. An export command in the plugin makes the bundle.
+- Automatic checks on each submission: nothing unreviewed, times within the set, known detector version, hand-added drops near a real change in the audio, and flags for odd yes rates.
+- Human checks: the owner spot-checks about 10 random rows per set and accepts it at about 9 in 10 agreement. A written definition of a drop, with example clips, linked from the review screen.
+- Measuring: count misses only for sets listened to in full, weight every set equally, keep about a quarter of the sets out of tuning as a test, and look into any set whose results differ sharply.
+
+**Using the owner's own music files**
+
+- Review single tracks with the same review screen (MP3, M4A, WAV or AIFF; copy-protected streaming downloads can't be read). The evaluation tool needs a small change to accept audio files as well as videos.
+- Simulate camera audio from reviewed tracks (room echo, crowd noise, automatic gain, low-quality AAC), keeping the known drop times. Check first, on about 20 to 30 tracks, that simulated camera audio scores like real camera audio.
+- Mix reviewed tracks into made-up DJ sets, with crossfades and bass swaps, to test false hits with known answers.
+- Real reviewed sets stay the final test. Report tracks, made-up sets and real sets separately. The music and anything made from it stay on the owner's Mac; only drop times and measurements may be shared.
+
+## 11. Decisions and open questions
 
 **Decided**
 
 - Main camera: Insta360 (X4, to be confirmed), usually recorded in 4K at 24 fps. The plugin is not tied to any resolution or frame rate.
-- Mixer audio is the main source, with camera audio as the fallback.
+- Audio can be a mixer recording, the camera mic, an external mic, or a mix of these, as a video track, one channel of a track, or a separate file. The user chooses which to analyze. Line (mixer) audio is preferred when available, since it gives the most accurate detection.
 - Moves finish on the drop.
 - View A is the DJ (home) and View B is the crowd. Each accepted drop visits View B, or the next drop view, then returns after an adjustable hold time (15 s by default).
 - Turn direction can be set to Shortest, Left or Right.
 - Final videos are both horizontal (YouTube) and vertical (Instagram), from one set of keyframes.
+- The review screen is part of the plugin: every set is reviewed there before keyframes are made.
+- The drop detector stays replaceable and is improved over time from reviewed sets, measured with `evaluation/evaluate.py`.
 - The plugin will be shared for free, not sold. Licence: LGPL 3.0, crediting Stefan Sietzen, David Kohen and Andrew Hazelden if their Reframe360 code is used.
 
 **Open**
 
 1. Confirm the camera model, and whether 5.7K or 8K 360 recording is practical for full sets.
 2. Is Windows support wanted after version 1, now that others will use it?
+3. Whether to collect other users' reviewed sets, and whether to use the owner's own music files as data: see section 10, after all phases.

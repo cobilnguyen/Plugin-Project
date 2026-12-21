@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en"><meta charset="utf-8"><title>Drops: __NAME__</title>
+<style>
+:root{color-scheme:light dark;--fg:light-dark(#1c1c1c,#eee);--dim:light-dark(#666,#aaa);--bg:light-dark(#fff,#161616);
+--grid:light-dark(#ddd,#383838);--bass:light-dark(#2a6fbb,#69a9ee);--drop:light-dark(#c4421a,#ff8a5c)}
+body{font:14px system-ui;margin:0 auto;max-width:1200px;padding:0 20px 40px;color:var(--fg);background:var(--bg)}
+header{position:sticky;top:0;background:var(--bg);padding:12px 0;border-bottom:1px solid var(--grid)}
+h1{font-size:18px;margin:0 0 6px}p{margin:6px 0;color:var(--dim)}#error,#unsaved{color:var(--drop)}audio{width:100%}
+canvas{width:100%;display:block;cursor:pointer}#zoom{height:170px}.row{height:84px;margin-top:6px}
+table{border-collapse:collapse;margin:14px 0;font-variant-numeric:tabular-nums}
+td,th{padding:4px 18px 4px 0;text-align:left;border-bottom:1px solid var(--grid)}
+button{font:inherit;color:var(--drop);background:none;border:0;padding:0;cursor:pointer;text-decoration:underline}
+.pick{display:inline-flex}.pick button{color:var(--fg);text-decoration:none;border:1px solid var(--grid);padding:4px 14px}
+.pick button:first-child{border-radius:6px 0 0 6px}.pick button:last-child{border-radius:0 6px 6px 0;border-left:0}
+.pick button[aria-pressed=true]{background:var(--drop);color:var(--bg);font-weight:600}.pick button:disabled{opacity:.4;cursor:default}
+#bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:8px 0}#bar>button{color:var(--fg)}#now{font-weight:600;font-variant-numeric:tabular-nums}
+tr.on td{background:light-dark(#f3ece9,#2b2320)}
+</style>
+<header><h1>__NAME__</h1><audio id="audio" controls preload="metadata"></audio>
+<p id="error" hidden>The audio can't play here. In a terminal, run <code>__COMMAND__</code> and open the address it prints.</p>
+<p id="unsaved" role="alert" hidden></p>
+<div id="bar"><button id="prev">Previous</button><span id="now"></span><span id="nowpick"></span><button id="next">Next</button>
+<button id="nextnew">Next to review</button><button id="replay">Replay</button><button id="add">Add a drop here</button><span id="count"></span>
+<span id="file" hidden><button id="save">Download drops.csv</button> &nbsp;<button id="copy">Copy as CSV</button></span></div>
+<canvas id="zoom"></canvas></header>
+<p>Keys: <b>Y</b> yes, <b>N</b> no, <b>↓</b> next, <b>↑</b> previous, <b>U</b> next to review, <b>P</b> replay, <b>A</b> add a drop at the playhead. <span id="how"></span></p>
+<p>Click a time to hear a drop from 8 s before it, or click any curve to play from there. The blue curve is fast bass level (RMS) in dB against
+the typical level nearby, and the grey curve is its slow 8 s baseline. A drop needs the grey curve below the lower dashed line (a breakdown) and the blue
+one to jump above the upper line. Solid markers are accepted, dashed ones are not, and dotted ones still need a review. Breakdown before is how long the bass was gone: long, medium or short. None means you added the drop. The audio is a low-quality analysis copy.</p>
+<table><thead><tr><th>Drop</th><th>Breakdown before</th><th>Bass rise</th><th>Sub-bass rise</th><th>Accept</th></tr></thead><tbody id="list"></tbody></table>
+<div id="rows"></div>
+<script>
+const D=__DATA__,HZ=10,ROW=600,audio=document.getElementById('audio'),zoom=document.getElementById('zoom'),end=D.curve.length/HZ;
+const clock=t=>new Date(Math.max(0,t)*1000).toISOString().slice(11,19);
+const failed=()=>{document.getElementById('error').hidden=false;all()};
+audio.onerror=failed;
+// Browsers block file:// audio on a served page, so the review server provides it.
+audio.src=location.protocol.startsWith('http')?'audio.wav':"__AUDIO__";
+const play=t=>{audio.currentTime=Math.max(0,t);all();audio.play().catch(e=>{if(e.name!=='AbortError')failed()})};
+let centre=D.drops.length?D.drops[0].seconds:0;
+function draw(c,from,span,grid){
+  const r=devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight,g=c.getContext('2d'),css=getComputedStyle(document.documentElement);
+  const probe=document.createElement('i');document.body.append(probe);
+  const col=n=>{probe.style.color=`var(--${n})`;return getComputedStyle(probe).color};
+  const C={fg:col('dim'),grid:col('grid'),bass:col('bass'),drop:col('drop')};probe.remove();
+  c.width=w*r;c.height=h*r;g.scale(r,r);g.font='11px system-ui';
+  const X=t=>(t-from)/span*w,Y=v=>14+(10-v)/50*(h-28);
+  g.strokeStyle=C.grid;g.fillStyle=C.fg;
+  for(let t=Math.ceil(from/grid)*grid;t<=Math.min(from+span,end);t+=grid){if(t<0)continue;
+    g.beginPath();g.moveTo(X(t),14);g.lineTo(X(t),h-14);g.stroke();g.fillText(clock(t),X(t)+2,h-3)}
+  g.setLineDash([3,4]);for(const v of[D.low,D.high]){g.beginPath();g.moveTo(0,Y(v));g.lineTo(w,Y(v));g.stroke()}g.setLineDash([]);
+  for(const[data,colour]of[[D.slow,C.fg],[D.curve,C.bass]]){g.strokeStyle=colour;g.lineWidth=1.2;g.beginPath();
+  for(let i=Math.max(0,Math.floor(from*HZ));i<Math.min(data.length,(from+span)*HZ);i++)g.lineTo(X((i+.5)/HZ),Y(data[i]));
+  g.stroke()}g.strokeStyle=g.fillStyle=C.drop;g.lineWidth=2;
+  for(const d of D.drops)if(d.seconds>=from&&d.seconds<from+span){
+    g.setLineDash(d.accept==='yes'?[]:d.accept?[5,4]:[1,3]);g.beginPath();g.moveTo(X(d.seconds),12);g.lineTo(X(d.seconds),h-14);g.stroke();
+    const s=d.time.slice(0,8),tw=g.measureText(s).width;g.fillText(s,Math.min(X(d.seconds)+3,w-tw),10)}
+  g.setLineDash([]);const t=audio.currentTime;
+  if(t>=from&&t<from+span){g.strokeStyle=C.fg;g.beginPath();g.moveTo(X(t),0);g.lineTo(X(t),h);g.stroke()}
+}
+const rows=[];
+for(let t=0;t<end;t+=ROW){const c=document.createElement('canvas');c.className='row';document.getElementById('rows').append(c);
+  c.onclick=e=>{centre=t+e.offsetX/c.clientWidth*ROW;play(centre)};rows.push([c,t])}
+zoom.onclick=e=>play(centre-30+e.offsetX/zoom.clientWidth*60);
+const $=id=>document.getElementById(id),served=location.protocol.startsWith('http'),unsaved=$('unsaved');
+let current=D.drops.find(d=>!d.accept)||D.drops[0];if(current)centre=current.seconds;
+const warn=m=>{unsaved.textContent=m;unsaved.hidden=!m};
+function picker(get){  // a Yes | No pair for whichever drop get() returns
+  const box=document.createElement('span');box.className='pick';box.setAttribute('role','group');
+  for(const v of['yes','no']){const b=document.createElement('button');b.textContent=v==='yes'?'Yes':'No';b.onclick=()=>{select(get());choose(get(),v)};box.append(b)}
+  return box}
+function mark(box,d){[...box.children].forEach((b,i)=>{b.setAttribute('aria-pressed',d.accept===(i?'no':'yes'));b.disabled=!!d.missing})}
+function addRow(d){
+  const at=D.drops.indexOf(d),tr=d.row=$('list').insertRow(at),b=document.createElement('button');
+  b.textContent=d.time;b.onclick=()=>select(d,true);tr.insertCell().append(b);
+  for(const v of[d.breakdown,d.rise==null?'':d.rise+' dB',d.sub_rise==null?'':d.sub_rise+' dB'])tr.insertCell().textContent=v;
+  d.pick=picker(()=>d);d.pick.setAttribute('aria-label','Accept '+d.time);tr.insertCell().append(d.pick)}
+function insert(d){D.drops.push(d);D.drops.sort((a,b)=>a.seconds-b.seconds);addRow(d)}
+D.drops.forEach(addRow);
+const nowpick=picker(()=>current);nowpick.setAttribute('aria-label','Accept the selected drop');$('nowpick').append(nowpick);
+function show(){
+  for(const d of D.drops){mark(d.pick,d);d.row.classList.toggle('on',d===current)}
+  if(current){mark(nowpick,current);$('now').textContent=current.time.slice(0,8)}
+  const n=v=>D.drops.filter(d=>d.accept===v).length;$('count').textContent=`${n('yes')} yes, ${n('no')} no, ${n('')} to review`;all()}
+function select(d,listen){if(!d)return;current=d;centre=d.seconds;show();
+  d.row.style.scrollMarginTop=document.querySelector('header').offsetHeight+'px';d.row.scrollIntoView({block:'nearest'});
+  if(listen)play(d.seconds-8)}
+const step=n=>select(D.drops[D.drops.indexOf(current)+n],true);
+const nextNew=()=>{const i=D.drops.indexOf(current),d=[...D.drops.slice(i+1),...D.drops.slice(0,i)].find(d=>!d.accept&&!d.missing);
+  d?select(d,true):warn('Nothing left to review.')};
+function addHere(){
+  const t=audio.currentTime,close=D.drops.find(d=>Math.abs(d.seconds-t)<1);
+  if(close){select(close);return}
+  const ms=Math.round(t*1000),time=clock(ms/1000)+'.'+String(ms%1000).padStart(3,'0');
+  const d={seconds:ms/1000,time,breakdown:'none',accept:'',hold:'',rise:null,sub_rise:null};
+  insert(d);select(d);choose(d,'yes',true)}
+// Saving: to drops.csv through the review server, or in this browser when opened as a file.
+const KEY='drops:'+D.drops.map(d=>d.time+d.accept).join(),slim=d=>({time:d.time,accept:d.accept,hold:d.hold,breakdown:d.breakdown});
+let queue=Promise.resolve();const unsent=new Set();
+function choose(d,accept,add=false){
+  if(!d||d.missing||d.accept===accept)return;
+  const was=d.accept;d.accept=accept;show();
+  if(!served){try{localStorage.setItem(KEY,JSON.stringify(D.drops.map(slim)))}
+    catch(e){warn('This browser can\'t remember your choices. Download drops.csv before closing the page.')}return}
+  queue=queue.then(async()=>{  // one at a time, so quick changes are saved in order
+    try{const r=await fetch('accept',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({time:d.time,accept,add})});
+      if(!r.ok)throw Error(await r.text());unsent.delete(d.time);if(!unsent.size)warn('')}
+    catch(e){unsent.add(d.time);d.accept=was;if(add)d.missing=true;show();warn(`${d.time} was not saved: ${e.message}. Is the review server still running?`)}})}
+const text=()=>'time,breakdown,accept,hold\r\n'+D.drops.map(d=>`${d.time},${d.breakdown},${d.accept},${d.hold}\r\n`).join('');
+$('save').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text()],{type:'text/csv'}));a.download='drops.csv';a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText(text());$('copy').textContent='Copied'}catch(e){warn('Copying is blocked in this browser. Use Download instead.')}};
+$('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);$('nextnew').onclick=nextNew;$('add').onclick=addHere;$('replay').onclick=()=>select(current,true);
+onkeydown=e=>{if(e.metaKey||e.ctrlKey||e.altKey||e.target===audio)return;
+  const act={y:()=>choose(current,'yes'),n:()=>choose(current,'no'),ArrowDown:()=>step(1),ArrowUp:()=>step(-1),p:()=>select(current,true),u:nextNew,a:addHere}[e.key.length===1?e.key.toLowerCase():e.key];
+  if(act){e.preventDefault();act()}};
+$('file').hidden=served;
+$('how').textContent=served?'Each change is saved to drops.csv right away.'
+  :'Your choices are kept in this browser only. When you finish, download drops.csv and replace __TABLE__ with it. Hold values you typed into that file since this page was made are not included.';
+async function load(){
+  if(served)try{const r=await fetch('accept');if(!r.ok)throw Error(await r.text());const saved=await r.json();
+      restore(saved);for(const d of D.drops)d.missing=!saved.some(r=>r.time===d.time);
+      if(D.drops.some(d=>d.missing))warn('Greyed-out drops are not in drops.csv.')}
+    catch(e){for(const d of D.drops)d.missing=true;warn(`Could not read drops.csv: ${e.message}`)}
+  else try{restore(JSON.parse(localStorage.getItem(KEY)||'[]'))}catch(e){}
+  if(current&&current.accept)current=D.drops.find(d=>!d.accept)||current;
+  if(current)centre=current.seconds;show()}
+function restore(saved){  // choices made earlier, including drops added by hand
+  for(const r of saved){const d=D.drops.find(d=>d.time===r.time);
+    if(d){d.accept=r.accept;d.hold=r.hold}
+    else insert({...r,seconds:r.time.split(':').reduce((a,b)=>a*60+ +b,0),breakdown:r.breakdown||'none',rise:null,sub_rise:null})}}
+const all=()=>{draw(zoom,centre-30,60,10);for(const[c,t]of rows)draw(c,t,ROW,60)};
+audio.ontimeupdate=()=>{if(Math.abs(audio.currentTime-centre)>30)centre=audio.currentTime;all()};
+audio.onseeked=all;onresize=all;load();
+</script></html>
