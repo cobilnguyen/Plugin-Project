@@ -23,6 +23,7 @@ import numpy as np
 
 import audio
 import detectors
+import keyframes
 
 HERE = Path(__file__).resolve().parent
 EVALUATION = HERE / "evaluation"
@@ -49,7 +50,7 @@ def merge(drops, earlier):
     for d in drops:
         if all(abs(d["seconds"] - t) > 2 for t in old):
             sure = d.get("sure") and not earlier
-            rows.append({"time": clock(d["seconds"]), "accept": "yes" if sure else "", "hold": ""})
+            rows.append({"time": clock(d["seconds"]), "accept": "yes" if sure else "", "hold": "", "view": ""})
     for r in rows:
         near = min(drops, key=lambda d: abs(d["seconds"] - seconds_of(r["time"])), default=None)
         same = near and abs(near["seconds"] - seconds_of(r["time"])) <= 2
@@ -74,7 +75,7 @@ def retime(rows, meta, info):
     return [{**r, "time": clock(max(seconds_of(r["time"]) + delta, 0))} for r in rows]
 
 
-FIELDS = ["time", "breakdown", "accept", "hold"]
+FIELDS = ["time", "breakdown", "accept", "hold", "view"]
 
 
 def read_rows(table):
@@ -84,6 +85,7 @@ def read_rows(table):
         seconds_of(r["time"])  # fail early on a damaged file
         r["accept"] = (r.get("accept") or "").strip().lower()
         r["hold"] = (r.get("hold") or "").strip()
+        r["view"] = (r.get("view") or "").strip().upper()
     return rows
 
 
@@ -104,7 +106,10 @@ def write_page(path, source, wav, rows, display, label):
         curves.append(np.clip(c[:n].reshape(-1, step).mean(1), -40, 10).round().astype(int).tolist())
     data = {"curve": curves[0], "slow": curves[1], "low": display["low"], "high": display["high"],
             "drops": [{"seconds": seconds_of(r["time"]), **{k: r.get(k) for k in
-                       ("time", "breakdown", "accept", "hold", "rise", "sub_rise")}} for r in rows]}
+                       ("time", "breakdown", "accept", "hold", "view", "rise", "sub_rise")}} for r in rows],
+            "hold": read_hold(path.with_name("drops.csv")),
+            "views_on": sorted({"A", "B"} | set(read_views(path.with_name("drops.csv")))
+                               | {r.get("view") for r in rows if r.get("view") in VIEWS[1:]})}
     page = (HERE / "review_template.html").read_text()
     page = (page.replace("__NAME__", html.escape(source.name))
             .replace("__SOURCE__", html.escape(label))
@@ -166,8 +171,79 @@ def set_accept(table, time, accept, add=False):
     write_rows(table, rows)
 
 
+VIEWS = ("", "A", "B", "C", "D", "E", "F", "G", "H")
+
+
+def read_effect(table):
+    """Effect settings chosen on the review page (effect.json next to drops.csv): views_on and
+    hold. Missing or damaged -> {}."""
+    try:
+        saved = json.loads(table.with_name("effect.json").read_text())
+        return saved if isinstance(saved, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def write_effect(table, **changes):
+    saved = {**read_effect(table), **changes}
+    part = table.with_name("effect.part")
+    part.write_text(json.dumps(saved, indent=1) + "\n")
+    part.replace(table.with_name("effect.json"))
+
+
+def read_hold(table):
+    """Hold time for the set, in seconds: the review page's choice, else the default."""
+    h = read_effect(table).get("hold")
+    return h if isinstance(h, (int, float)) and not isinstance(h, bool) and 0 <= h <= 3600 else keyframes.DEFAULT_HOLD
+
+
+def set_hold(table, hold):
+    if isinstance(hold, bool) or not isinstance(hold, (int, float)) or not 0 <= hold <= 3600:
+        raise ValueError("hold must be 0 to 3600 seconds")
+    write_effect(table, hold=hold)
+    return hold
+
+
+def read_views(table):
+    """Views switched on for this set (effect.json next to drops.csv), plus any view a drop
+    already uses. A and B are always on."""
+    on = {"A", "B"}
+    saved = read_effect(table).get("views_on", [])
+    if isinstance(saved, list):
+        on |= {v for v in saved if v in VIEWS[1:]}
+    if table.exists():
+        on |= {r["view"] for r in read_rows(table) if r["view"] in VIEWS[1:]}
+    return sorted(on)
+
+
+def set_views(table, on):
+    """Save which views are on. Refuses to switch off a view that a drop still uses."""
+    on = {v.strip().upper() for v in on} | {"A", "B"}
+    if not on <= set(VIEWS[1:]):
+        raise ValueError("views are A to H")
+    used = {r["view"] for r in read_rows(table)} - {""}
+    if used - on:
+        missing = ", ".join(sorted(used - on))
+        raise ValueError(f"view {missing} is still chosen for some drops; pick another view for them first")
+    write_effect(table, views_on=sorted(on))
+    return sorted(on)
+
+
+def set_view(table, time, view):
+    """Change one drop's view ("" = the effect's Drop Views rotation). Keeps every other row."""
+    if view and view not in read_views(table):
+        raise ValueError(f"view {view} is switched off; switch it on first")
+    rows = read_rows(table)
+    matches = [r for r in rows if r["time"] == time]
+    if not matches:
+        raise KeyError(time)
+    for r in matches:
+        r["view"] = view
+    write_rows(table, rows)
+
+
 def serve(page, wav, table, port, add=None):
-    """Serve the review page and its audio, and save yes/no changes. This Mac only."""
+    """Serve the review page and its audio, and save yes/no and view changes. This Mac only."""
     lock = threading.Lock()
 
     class Handler(BaseHTTPRequestHandler):
@@ -183,7 +259,7 @@ def serve(page, wav, table, port, add=None):
         def do_POST(self):
             # Another website can't send JSON here without permission, which we never give.
             host = self.headers.get("Host", "").rsplit(":", 1)[0]
-            if (self.path not in ("/accept", "/add-to-evaluation") or host not in ("localhost", "127.0.0.1")
+            if (self.path not in ("/accept", "/view", "/views", "/hold", "/add-to-evaluation") or host not in ("localhost", "127.0.0.1")
                     or self.headers.get("Content-Type") != "application/json"):
                 return self.reply(403, "not allowed")
             if self.path == "/add-to-evaluation":
@@ -193,24 +269,67 @@ def serve(page, wav, table, port, add=None):
                         return self.reply(200, add())
                 except (OSError, ValueError) as e:
                     return self.reply(500, str(e))
+            if self.path == "/hold":
+                try:
+                    hold = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))["hold"]
+                    with lock:
+                        return self.reply(200, json.dumps(set_hold(table, hold)), "application/json")
+                except (KeyError, TypeError):
+                    return self.reply(400, "bad request")
+                except ValueError as e:
+                    return self.reply(400, str(e))
+                except OSError as e:
+                    return self.reply(500, str(e))
+            if self.path == "/views":
+                try:
+                    on = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))["on"]
+                    if not isinstance(on, list) or not all(isinstance(v, str) for v in on):
+                        raise TypeError
+                except (ValueError, KeyError, TypeError):
+                    return self.reply(400, "bad request")
+                try:
+                    with lock:
+                        return self.reply(200, json.dumps(set_views(table, on)), "application/json")
+                except ValueError as e:
+                    return self.reply(409, str(e))
+                except OSError as e:
+                    return self.reply(500, str(e))
             try:
                 change = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
-                time, accept = change["time"], change["accept"]
-                if accept not in ("yes", "no"):
-                    raise ValueError
+                time = change["time"]
+                if self.path == "/view":
+                    value = change["view"].strip().upper()
+                    if value not in VIEWS:
+                        raise ValueError
+                else:
+                    value = change["accept"]
+                    if value not in ("yes", "no"):
+                        raise ValueError
                 seconds_of(time)
             except (ValueError, KeyError, TypeError, AttributeError):
                 return self.reply(400, "bad request")
             try:
                 with lock:
-                    set_accept(table, time, accept, change.get("add") is True)
+                    if self.path == "/view":
+                        set_view(table, time, value)
+                    else:
+                        set_accept(table, time, value, change.get("add") is True)
             except KeyError:
                 return self.reply(404, "this time is not in drops.csv")
-            except (OSError, ValueError) as e:
+            except ValueError as e:
+                return self.reply(409 if self.path == "/view" else 500, str(e))
+            except OSError as e:
                 return self.reply(500, str(e))
             self.reply(200, "saved")
 
         def do_GET(self):
+            if self.path == "/hold":
+                return self.reply(200, json.dumps(read_hold(table)), "application/json")
+            if self.path == "/views":
+                try:
+                    return self.reply(200, json.dumps(read_views(table)), "application/json")
+                except (OSError, KeyError, ValueError, AttributeError) as e:
+                    return self.reply(500, f"drops.csv is missing or damaged ({e})")
             if self.path == "/accept":
                 try:
                     return self.reply(200, json.dumps(read_rows(table)), "application/json")

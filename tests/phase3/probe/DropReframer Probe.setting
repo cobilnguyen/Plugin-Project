@@ -1,0 +1,21 @@
+{
+	Tools = ordered() {
+		DropReframerProbeEffect = GroupOperator {
+			Inputs = ordered() {
+				MainInput1 = InstanceInput { SourceOp = "DropReframerProbe1", Source = "Image", },
+				Input1 = InstanceInput { SourceOp = "DropReframerProbe1", Source = "Info", },
+				Input2 = InstanceInput { SourceOp = "DropReframerProbe1", Source = "OutputSize", Default = 0, },
+			},
+			Outputs = {
+				MainOutput1 = InstanceOutput { SourceOp = "DropReframerProbe1", Source = "Output", }
+			},
+			ViewInfo = GroupInfo { Pos = { 0, 0 } },
+			Tools = ordered() {
+				DropReframerProbe1 = Fuse.DropReframerProbe {
+					ViewInfo = OperatorInfo { Pos = { 0, 0 } },
+				},
+			},
+		}
+	},
+	ActiveTool = "DropReframerProbeEffect"
+}

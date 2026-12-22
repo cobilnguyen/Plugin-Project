@@ -1,0 +1,152 @@
+--[[
+DropLoadProbe: phase 3 test. Can a Fuse button in free Resolve read a file and put keyframes
+on one of the effect's own controls, from the Edit page?
+
+Load Drops reads the file (a Lua table: { [frame] = position, ... }) two ways, with Lua's io
+library and with Fusion's bmd.readfile, then keyframes Position. The result is shown in the
+Status box and printed to the Console. The picture turns orange as Position rises from 1 to 2.
+--]]
+
+FuRegisterClass("DropLoadProbe", CT_Tool, {
+	REGS_Name = "DropLoadProbe",
+	REGS_Category = "DropReframer",
+	REGS_OpIconString = "DLP",
+	REGS_OpDescription = "Probe: can a button read a file and set keyframes?",
+	REG_Version = 2,
+})
+
+LoadScript = [[
+local msg, data = {}, nil
+
+-- On the Edit page the button may be given the group round the Fuse: find the Fuse itself.
+local function reg(t) local ok, a = pcall(function() return t:GetAttrs().TOOLS_RegID end) return ok and a or "?" end
+msg[#msg + 1] = "tool: " .. reg(tool)
+local fuse = tool
+if reg(tool) ~= "Fuse.DropLoadProbe" then
+	local ok, found = pcall(function() return comp:FindTool("DropLoadProbe1") end)
+	if ok and found then fuse = found end
+	msg[#msg + 1] = "fuse found: " .. reg(fuse)
+end
+
+local path = fuse:GetInput("DropFile") or ""
+msg[#msg + 1] = "file: " .. path
+msg[#msg + 1] = "io: " .. ((io and io.open) and "available" or "not available")
+msg[#msg + 1] = "bmd.readfile: " .. ((bmd and bmd.readfile) and "available" or "not available")
+
+-- Pasted text: "frame value; frame value; ..."
+local text = fuse:GetInput("DropData") or ""
+data = {}
+local n = 0
+for f, v in string.gmatch(text, "(%d+)%s+([%d%.]+)") do
+	data[tonumber(f)] = tonumber(v)
+	n = n + 1
+end
+msg[#msg + 1] = "pasted text: " .. n .. " keyframes read"
+
+if n > 0 then
+	local ok, err = pcall(function()
+		comp:StartUndo("Load drops")
+		local spline = fuse:AddModifier("Position", "BezierSpline")
+		msg[#msg + 1] = "AddModifier: " .. tostring(spline)
+		if not spline then fuse.Position = comp:BezierSpline({}) end
+		for frame, value in pairs(data) do fuse.Position[frame] = value end
+		comp:EndUndo(true)
+		local check = fuse.Position[24]
+		msg[#msg + 1] = "keyframes: " .. n .. " set; Position at frame 24 = " .. tostring(check)
+	end)
+	if not ok then msg[#msg + 1] = "keyframes: failed (" .. tostring(err) .. ")" end
+end
+
+local status = table.concat(msg, "\n")
+print("[DropLoadProbe] " .. status:gsub("\n", " | "))
+pcall(function() fuse:SetInput("Status", status) end)
+]]
+
+ProbeParams = [[
+	float amount;
+	int dstSize[2];
+	int srcCompOrder;
+]]
+
+ProbeKernel = [[
+__KERNEL__ void ProbeKernel(__CONSTANTREF__ ProbeParams *params, __TEXTURE2D__ src, __TEXTURE2D_WRITE__ dst)
+{
+	DEFINE_KERNEL_ITERATORS_XY(x, y);
+	float u = ((float)x + 0.5f) / (float)params->dstSize[0];
+	float v = ((float)y + 0.5f) / (float)params->dstSize[1];
+	float4 col = _tex2DVec4(src, u, v);
+	float a = params->amount;
+	col = to_float4(col.x + (1.0f - col.x) * a, col.y + (0.45f - col.y) * a, col.z * (1.0f - a), col.w);
+	_tex2DVec4Write(dst, x, y, col);
+}
+]]
+
+function Create()
+	InPosition = self:AddInput("Position", "Position", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "SliderControl",
+		INP_MinScale = 1.0,
+		INP_MaxScale = 3.0,
+		INP_Default = 1.0,
+	})
+	InFile = self:AddInput("Drop File", "DropFile", {
+		LINKID_DataType = "Text",
+		INPID_InputControl = "FileControl",
+		FC_IsSaver = false,
+		FC_ClipBrowse = false,
+		INPS_DefaultText = "/Users/cobinguyen/Plugin Project/tests/phase3/load_probe/test_drops.txt",
+	})
+	InData = self:AddInput("Drop Data", "DropData", {
+		LINKID_DataType = "Text",
+		INPID_InputControl = "TextEditControl",
+		TEC_Lines = 3,
+		INPS_DefaultText = "0 1; 24 2; 48 1",
+	})
+	InLoad = self:AddInput("Load Drops", "LoadDrops", {
+		INPID_InputControl = "ButtonControl",
+		BTNCS_Execute = LoadScript,
+	})
+	InStatus = self:AddInput("Status", "Status", {
+		LINKID_DataType = "Text",
+		INPID_InputControl = "TextEditControl",
+		TEC_Lines = 6,
+		INP_Passive = true,
+	})
+	InImage = self:AddInput("Image", "Image", {
+		LINKID_DataType = "Image",
+		LINK_Main = 1,
+		INP_AcceptsGPUImages = true,
+	})
+	OutImage = self:AddOutput("Output", "Output", {
+		LINKID_DataType = "Image",
+		LINK_Main = 1,
+	})
+end
+
+local reported = false
+
+function Process(req)
+	if not reported then
+		reported = true
+		print("[DropLoadProbe] drawing code: io " .. ((io and io.open) and "available" or "not available")
+			.. ", bmd.readfile " .. ((bmd and bmd.readfile) and "available" or "not available"))
+	end
+	local src = InImage:GetValue(req)
+	local p = InPosition:GetValue(req).Value
+	local dst = Image{ IMG_Like = src, IMG_DeferAlloc = true }
+	local node = DVIPComputeNode(req, "ProbeKernel", ProbeKernel, "ProbeParams", ProbeParams)
+	local params = node:GetParamBlock(ProbeParams)
+	params.amount = 0.6 * math.max(0.0, math.min(1.0, p - 1.0))
+	params.dstSize[0] = src.Width
+	params.dstSize[1] = src.Height
+	params.srcCompOrder = src:IsMask() and 1 or 15
+	node:SetParamBlock(params)
+	node:AddSampler("RowSampler", TEX_FILTER_MODE_LINEAR, TEX_ADDRESS_MODE_DUPLICATE, TEX_NORMALIZED_COORDS_TRUE)
+	node:AddInput("src", src)
+	node:AddOutput("dst", dst)
+	if not node:RunSession(req) then
+		dump(node:GetErrorLog())
+		dst = nil
+	end
+	OutImage:Set(req, dst)
+end

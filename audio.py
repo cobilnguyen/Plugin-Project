@@ -103,10 +103,11 @@ def tracks(path):
     return out
 
 
-def edit_starts(path):
-    """For each sound track of an MP4/MOV: (seconds of empty edit before it, first media
-    time in seconds). Empty for other files. Reads only box headers, so it is quick even
-    for a 30 GB video."""
+def mp4_tracks(path):
+    """Every track of an MP4/MOV, read from box headers only (quick even for a 30 GB file):
+    dicts with handler (b"soun", b"vide", ...), scale (media timescale), duration (media
+    units), edits [(duration in movie units, media time)], stts [(count, delta)] and
+    movie_scale. Empty for other files."""
     with open(path, "rb") as f:
         f.seek(0, 2)
         size = f.tell()
@@ -129,13 +130,12 @@ def edit_starts(path):
                 if n < head:
                     break
                 body = pos + head
-                if kind in (b"moov", b"edts", b"mdia"):
+                if kind in (b"moov", b"edts", b"mdia", b"minf", b"stbl"):
                     walk(body, pos + n, trak)
                 elif kind == b"trak":
-                    t = {"edits": [], "scale": 0, "sound": False}
+                    t = {"edits": [], "scale": 0, "duration": 0, "handler": b"", "stts": []}
                     walk(body, pos + n, t)
-                    if t["sound"]:
-                        found.append(t)
+                    found.append(t)
                 elif kind == b"mvhd":
                     f.seek(body)
                     v = f.read(1)[0]
@@ -146,9 +146,15 @@ def edit_starts(path):
                     v = f.read(1)[0]
                     f.seek(body + (20 if v else 12))
                     trak["scale"] = struct.unpack(">I", f.read(4))[0]
+                    trak["duration"] = struct.unpack(">Q" if v else ">I", f.read(8 if v else 4))[0]
                 elif kind == b"hdlr" and trak is not None:
                     f.seek(body + 8)
-                    trak["sound"] = trak["sound"] or f.read(4) == b"soun"
+                    trak["handler"] = trak["handler"] or f.read(4)
+                elif kind == b"stts" and trak is not None:
+                    f.seek(body + 4)
+                    count = struct.unpack(">I", f.read(4))[0]
+                    for _ in range(min(count, 100000)):
+                        trak["stts"].append(struct.unpack(">II", f.read(8)))
                 elif kind == b"elst" and trak is not None:
                     f.seek(body)
                     v = f.read(1)[0]
@@ -161,19 +167,29 @@ def edit_starts(path):
                 pos += n
 
         walk(0, size, None)
-    out = []
     for t in found:
-        lead, media = 0.0, 0.0
-        edits = [(d, m) for d, m in t["edits"]]
-        while edits and edits[0][1] == -1:
-            lead += edits.pop(0)[0] / movie_scale
-        if edits and t["scale"]:
-            media = edits[0][1] / t["scale"]
-        if len([e for e in edits if e[1] != -1]) > 1:
-            print(f"Note: {path.name} has a track cut into several edits; only the first is used.",
-                  file=sys.stderr)
-        out.append((lead, media))
-    return out
+        t["movie_scale"] = movie_scale
+    return found
+
+
+def edit_lead(t, path=None):
+    """(seconds of empty edit before a track, first media time in seconds)."""
+    lead, media = 0.0, 0.0
+    edits = list(t["edits"])
+    while edits and edits[0][1] == -1:
+        lead += edits.pop(0)[0] / t["movie_scale"]
+    if edits and t["scale"]:
+        media = edits[0][1] / t["scale"]
+    if path and len([e for e in edits if e[1] != -1]) > 1:
+        print(f"Note: {path.name} has a track cut into several edits; only the first is used.",
+              file=sys.stderr)
+    return lead, media
+
+
+def edit_starts(path):
+    """For each sound track of an MP4/MOV: (seconds of empty edit before it, first media
+    time in seconds). Empty for other files."""
+    return [edit_lead(t, path) for t in mp4_tracks(path) if t["handler"] == b"soun"]
 
 
 def timing_shift(path, track):

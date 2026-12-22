@@ -25,17 +25,17 @@ The editor chooses the angles once (DJ, crowd, decks, wide). The tool finds the 
 ## 3. Design
 
 ```
-DJ audio ──> [1. Drop Finder] ──> drops.csv ──> keyframed effect
-             (runs outside Resolve)  (you review)        │ drag onto clip
-                                                         v
-360 clip ──────────────> [2. Reframe Fuse, as an Edit page effect] ──> flat video
+DJ audio ──> [1. Drop Finder] ──> drops.csv ──> make_drops.py ──> <set>.drops
+             (runs outside Resolve)  (you review)                         │ Load Drops
+                                                                          v
+360 clip ──────────────> [2. DropReframer, one Edit page effect for every set] ──> flat video
 ```
 
-**Part 1, Drop Finder:** a small Python program run from the terminal. It reads audio, finds drops, and produces a ready-made Edit page effect with its keyframes already set.
+**Part 1, Drop Finder:** small Python programs run from the terminal. `drop_finder.py` reads audio, finds drops and serves the review page. `make_drops.py` turns the reviewed drops into a `.drops` file holding the Position keyframes, the views for each visit, and which views to switch on.
 
 **Part 2, Reframe Fuse:** a Fusion effect that turns the 360 image into a flat view and holds the saved angles.
 
-Edit page effects are text files in Resolve's templates folder, so the Drop Finder can write one for each set. You drag it onto the clip and never need to open Fusion or run a script in Resolve. Phase 0 showed that this works and that the keyframes survive. Pasting a node into the Fusion page is the backup.
+**One effect for every set (owner, 2026-12-22).** DropReframer is installed once. On the clip, you choose the set's `.drops` file under Drop File and click **Load Drops**, which writes real, editable Position keyframes, Visit Views and the Use View boxes. Resolve stays open, and there is no new effect per set. This works around two limits found in phase 3: a Fuse button's script has no file access in free Resolve, while the Fuse's drawing code does. So the drawing code reads the file into a hidden Drop Data control, and the button turns that text into keyframes. Phase 3 first wrote one effect file per set; that was dropped because every set added an entry to the Effects list and needed Resolve restarted.
 
 ### Alternatives considered
 
@@ -52,17 +52,20 @@ Edit page effects are text files in Resolve's templates folder, so the Drop Find
 |---|---|
 | **View A** | The DJ. The camera starts here and returns here after every drop |
 | **View B** | The crowd. Where the camera goes on a drop |
-| Views C to H | Optional extra angles, such as decks or a wide shot |
-| Settings for each view | Each stores yaw, pitch and roll, plus two fields of view: one for horizontal video, one for vertical |
-| Edit View | Off, or A to H. Shows that view full-time while you aim it |
+| Views C to H | Optional extra angles, such as decks or a wide shot. Off by default: ticking **Use View C** (and so on) shows that view's controls. A view that is off is skipped in Drop views, and Home falls back to A (owner, 2026-12-22) |
+| Settings for each view | Field Of View, Pitch, Yaw and Roll, with the same names, ranges, defaults and meaning as KartaVR's Reframe360 Ultra, so values copied from KartaVR give the same picture. Field Of View is KartaVR's focal-length value: 1 = 90° across the output's width, higher zooms in |
+| Edit View | Off, or A to H. Shows that view full-time while you aim it, with an orange frame round the picture so it can't be left on by mistake. Changing a view's sliders switches Edit View to that view. The effect notices this while drawing, by comparing each view with the last frame drawn; the first frame after loading only sets the starting point, and playback never counts as a change. Moving Position by hand (a new value on the same frame) switches Edit View off. Once the effect has keyframes, the Position slider edits the keyframe at the playhead, so moves are previewed by moving the playhead (owner, 2026-12-22) |
 | Home view | The view the camera returns to. View A (the DJ) by default |
 | Drop views | Where drops go. `B` by default (always the crowd); `B,C,D` takes turns, returning home in between |
+| Visit views | Filled in by `make_drops.py` from the `view` column of `drops.csv`: the view for each visit, in order (`C,,D`). A blank entry uses Drop views. Editable by hand |
 | Position | **The keyframed control, filled in by the Drop Finder.** 1 = home, 2 = first drop, 3 = home, 4 = second drop, and so on: odd numbers are always home. 1.5 = halfway through a move |
 | Turn direction | Shortest (default), Left or Right: which way the camera turns when leaving home. It returns the same way it came |
-| Projection | Flat, with optional tiny planet |
-| Output size | Matches the timeline by default, and picks the horizontal or vertical field of view from its shape; can be set by hand |
+| Projection | KartaVR's Rectilinear Projection and Tiny Planet Projection sliders, with the same blend; the effect defaults to flat (rectilinear) |
+| Image | KartaVR's Auto Resolution (on by default: the output is the size of the frame the effect receives, which is the timeline's), Width and Height, Output ST Map, and Edges |
 
 The effect works with any source resolution and frame rate, with nothing to set.
+
+**Same workflow and controls as KartaVR (owner, 2026-12-22).** The unwarping works and is controlled like KartaVR's: drag it onto the clip on the Edit page, on a timeline with **Stretch frame to all corners**, and it doesn't care whether the timeline is horizontal or vertical. It reads the whole frame it receives as the 360×180° image. Our additions are the views, Edit View, home and drop views, Position and turn direction. The owner makes vertical video by cropping 9:16 out of the horizontal picture.
 
 **Setting View A (DJ) and View B (crowd)**
 
@@ -84,6 +87,12 @@ Only Position is keyframed, which means:
 - Left and Right force the direction, even if it's the longer way.
 - Moves stay smooth when yaw, pitch and roll change together, with the horizon level throughout if both views are level.
 - No visible seam or gap where the left and right edges of the 360 image meet. KartaVR's effect leaves a 40° gap when its output shape (16:9) differs from the source shape (2:1). Ours must read the source by its own size, never the output's, and is tested with 2:1 video going to both 16:9 and 9:16.
+- **Minimum requirement:** it must unwarp 360 video at least as well as KartaVR's Reframe360 Ultra does (owner, 2026-12-21). KartaVR's gap comes from its Fuse sizing the source by the output (`srcSize = dst.DataWindow`).
+
+**Implementation (decided 2026-12-21)**
+
+- Our own Fuse and GPU kernel, written from scratch; KartaVR is used only as the reference to match. Wrapped as an Edit page effect (`.setting`), as in phase 0.
+- Easing is done in the Fuse on the fraction of Position, so keyframes are linear and a slid keyframe keeps its easing. 1.5 is still halfway.
 
 ## 5. Drop Finder
 
@@ -157,6 +166,8 @@ Then generate keyframes from the reviewed file. Every review also becomes test d
 
 **Keyframes for each accepted drop**
 
+Made by a separate script, `make_drops.py <video>` (owner, 2026-12-21). It reads only `drops.csv` and the video's frame rate, so a hand-made `drops.csv` works too. The logic is in `keyframes.py`.
+
 1. The camera holds on the home view, View A (the DJ).
 2. It moves to View B (the crowd), or the next drop view if there are several, and **lands exactly on the drop**. By default the move starts 0.5 s before, with ease in/out.
 3. It stays there for the **hold time**, counted from the drop.
@@ -164,18 +175,22 @@ Then generate keyframes from the reviewed file. Every review also becomes test d
 
 | Setting | Default | Purpose |
 |---|---|---|
-| `--hold` | 15 s | How long to stay before returning to the DJ |
+| `--hold` | 15 s | How long to stay before returning to the DJ. Set for the whole set in the review page's **Hold** box (filled in with 15, saved in `effect.json`); `--hold` overrides it. After the keyframes are made, a move is retimed by sliding its keyframes in Resolve, so there is no per-drop hold box (owner, 2026-12-22) |
 | `--duration` | 0.5 s | Length of each move. `0` makes a hard cut |
+| `--min-home` | 2 s | Shortest time the camera stays home between drops (see below) |
 
 - **Not every drop has to move the camera.** Only drops marked yes in `drops.csv` do. A `hold` column there can override the hold time for a single drop.
+- **Choosing the view for a drop (owner, 2026-12-22):** a `view` column in `drops.csv` (A to H, case ignored; blank uses the Drop views rotation). Each visit uses its first drop's view. A drop that comes during a hold keeps the camera where it is, as above, so its own view is ignored and `make_drops.py` says so. Views C to H named in the column are switched on in the effect. `drop_finder.py` and the review page keep the column. The review page has a View dropdown for each drop and for the selected one (keys 1 to 8 for A to H, 0 for Rotation). It lists only the views switched on under **Views on**: A and B always, C to H when ticked. These are saved in `effect.json` next to `drops.csv`, and `make_drops.py` switches the same views on in the effect. The page can't read the clip's Use View boxes in Resolve, so it keeps its own list. A view can't be switched off while a drop uses it, and a view typed into `drops.csv` by hand counts as on (owner, 2026-12-22).
 - **If another accepted drop comes before the camera is back home,** it stays where it is and the hold time starts again from the new drop. It never jumps between drop views without going home first.
+- **This includes a drop during the return move, and a drop whose move would start before the return ends** (owner, 2026-12-21). The return is never written, so the viewer never sees a half-finished return; the camera stays on its current drop view and the hold restarts.
+- **Minimum time at home (`--min-home`, adjustable; owner, 2026-12-21):** a drop that would leave the camera home for less than this counts as during the hold, as above.
 - If the video ends during a hold, there is no return move.
 
 ### Updating the detector
 
 The detector must stay open to change for as long as the plugin is used. Each reviewed set should make it possible to improve it, without touching the review screen, the Fuse or the keyframe step.
 
-- **One contract:** everything after detection reads only `drops.csv` (time, breakdown, accept, hold). Any detector, or a hand-made file, works with the rest of the plugin.
+- **One contract:** everything after detection reads only `drops.csv` (time, breakdown, accept, hold, view). Any detector, or a hand-made file, works with the rest of the plugin.
 - **Settings file:** every detection value is in `Settings` in `drop_finder.py`. `--settings file.json` overrides any of them, and unknown names are refused. Each run saves the settings and detector version it used as `settings.json` next to `drops.csv`.
 - **Searches are a list.** Each search has a name, baseline length, breakdown level and spike size, so a search can be added, removed or retuned in the settings file alone.
 - **Reviews are kept.** Rerunning with new settings keeps every yes, no, hold and hand-added drop, and adds only new detections, as not reviewed.
@@ -189,13 +204,15 @@ The detector must stay open to change for as long as the plugin is used. Each re
 
 1. Export the 360 video as equirectangular MP4 or MOV.
 2. Run the Drop Finder on the video, choosing which audio to analyze (a track or channel of the video, or a separate file), and review the drops in the review screen. Add the reviewed set to the evaluation data.
-3. Generate the effect. It is saved to Resolve's effects folder; restart Resolve if it doesn't appear.
-4. Put the **uncut** clip on the timeline and drag the effect onto it.
-5. Set View A (DJ) and View B (crowd), then play it back.
+3. On the review page, set Hold, the views that are on, and any view for a particular drop.
+4. Run `make_drops.py` on the video. It writes `<set>.drops` next to `drops.csv`.
+5. In Resolve, use a 3840x2160 timeline with **Stretch frame to all corners**. Put the **uncut** clip on it and drag **DropReframer** onto it.
+6. Under Drop File, choose the `.drops` file, then click **Load Drops**.
+7. Aim the views: moving a view's sliders switches Edit View to it, shown by an orange frame. Set Edit View to Off, then play it back.
 
 Trim after this step.
 
-**For both YouTube and Instagram:** finish the 16:9 version, duplicate the timeline, and change the copy to 9:16. The drops, keyframes and angles carry over; only the vertical fields of view may need adjusting.
+**For both YouTube and Instagram:** finish the 16:9 version, then make the vertical version by cropping 9:16 out of it (the owner's workflow). On a 3840x2160 timeline the crop keeps all the source's detail (section 7).
 
 ## 7. Image quality
 
@@ -210,7 +227,9 @@ A flat view uses only a slice of the 360 image. For a 90° view, the detail avai
 
 The effect accepts any of these, but it can't add detail. 4K 360 footage will look somewhat soft at 1080p with a 90° view, and softer when zoomed in. 5.7K roughly matches 1080p, and 8K leaves room to zoom.
 
-**Vertical video:** sharpness depends on the longer side, so a 9:16 view about 90° tall (59° wide) is as sharp as a 16:9 view 90° wide. Cropping a vertical slice out of the horizontal view instead would be much softer.
+**What the effect receives (phase 3 probe):** an Edit page effect gets the clip already scaled to the timeline. On a 3840x2160 timeline with Stretch frame to all corners, that is 3840 of the source's 4320 px across and all 2160 down, which is about 1230 px of comparable detail for a 90° view instead of 1380. A 1920x1080 timeline halves that.
+
+**Vertical video:** a 9:16 crop of a 16:9 view rendered on a 3840x2160 timeline keeps all the source's detail, because the render already holds several output pixels per source pixel. Cropping from a 1080p render would be much softer, since the crop then has to be scaled up.
 
 ## 8. Done when
 
@@ -228,14 +247,15 @@ The effect accepts any of these, but it can't add detail. 4K 360 footage will lo
 
 Work stops at every checkpoint. The next phase starts only after the owner has reviewed the work, published it to GitHub, and said to continue.
 
+The reframing effect and the keyframes were planned as phases 3 and 4. They were merged on 2026-12-21: the keyframe step is small, and the effect is best judged with real moves on real drops.
+
 | Phase | What gets built | Checkpoint: what to review |
 |---|---|---|
 | **0. Risk tests** | Keyframed test node and checklist in `tests/phase0/`, run on a real 360 set | Results of the five tests in Resolve |
 | **1. Drop Finder** | Bass analysis, `drops.csv`, review page. Built and tuned first on `HeTheySet.mp4` (line audio recorded into the camera) | Detected drops against drops you hear in a real set |
 | **2. Audio sources** | Choosing the audio: tracks, channels or a separate file, and line, room or mixed. Syncing a separate file to the video. Detection settings for line audio. Needs a set with mixer audio, ideally one with mixer and mic on separate channels or files. Also: detection as a replaceable module, and saving a review as test data | Sync at several points through a full set, and detection on line audio |
-| **3. Reframe Fuse** | Views A to H, home and drop views, position, 16:9 and 9:16, as an Edit page effect | Picture quality and movement in Resolve |
-| **4. Keyframes** | Turning `drops.csv` into an effect to drag onto the clip | A full edit: moves land on the drops in both formats |
-| **5. Sharing** | Installer, install guide, licence and credits. The review screen and evaluation tools are included | Install on a Mac that has never had the tool |
+| **3. Reframe effect and keyframes** | Our own reframing effect (views A to H, home and drop views, Position, 16:9 and 9:16, as an Edit page effect), and turning `drops.csv` into Position keyframes on an effect to drag onto the clip | A full edit in Resolve: picture quality, and moves landing on the drops in both formats |
+| **4. Sharing** | Installer, install guide, licence and credits. The review screen and evaluation tools are included | Install on a Mac that has never had the tool |
 
 **Phase 0 results (2026-12-21, Resolve 21.2 on an M1)**
 
@@ -285,7 +305,7 @@ Built and tested:
 
 Detector refinement waits until there is room audio (owner's decision, 2026-12-21).
 
-**Open: real-recording sync check.** Sync has been tested only on files made from `HeTheySet.mp4`'s own audio. It hasn't been checked on a recording from a second device (its own clock, mic and gain) against the camera audio, because no such recording exists yet. Nothing in phases 3 to 5 depends on it, since they work from the video's own audio. To close it:
+**Open: real-recording sync check.** Sync has been tested only on files made from `HeTheySet.mp4`'s own audio. It hasn't been checked on a recording from a second device (its own clock, mic and gain) against the camera audio, because no such recording exists yet. Nothing in phases 3 and 4 depends on it, since they work from the video's own audio. To close it:
 
 - Optional, quick: play music through speakers for 10 to 20 minutes while the camera records line-in and a phone records in the room, started at a different time. Run the sync, then listen to a check file with camera audio on the left and the synced recording on the right, at several points.
 - Full: a real set with a separate mixer or mic recording, synced and checked the same way through the whole set.
@@ -295,9 +315,50 @@ Waiting for recordings, not part of phase 2:
 - Detection settings for room and mixed audio, which need reviewed sets of those kinds. Until then they use the line values.
 - More reviewed line sets, so line settings are tuned on more than one set.
 
+**Phase 3 results so far**
+
+- **Probe, step 1 (2026-12-22, `tests/phase3/probe/`, Edit page effect, 1920x1080 timeline):** the effect receives the clip at **1920x1080**, not 4320x2160. Resolve scales the clip to the timeline before an Edit page Fusion effect sees it. A 1920-wide 360 image gives only about 610 px of real detail across a 90° view, against about 1380 at full size (section 7), so an Edit page effect can't meet the quality goal. The comp format is the timeline's (1920x1080, 24 fps).
+- **Vertical timeline (1080x1920, Edit page effect):** the source arrives at 1080x1920 and the comp format is 1080x1920. So the effect always sees a timeline-sized frame, and the comp format gives the output size for both shapes.
+- **Output fitting:** Resolve stretches the effect's output to fill the timeline frame, with no crop or bars. An output of the timeline's shape is clean; any other shape is squashed. The effect must output exactly the comp format's size.
+- **Owner's preference (2026-12-22):** keep the Edit page drag-onto-clip workflow, like KartaVR's. Open: how to get enough source detail through it (KartaVR's Edit page effect has the same limit).
+- **Step 3A (3840x2160 timeline, Stretch frame to all corners, as in the owner's KartaVR workflow):** the effect receives 3840x2160, and the comp format is 3840x2160. The effect reads this frame as the full 360×180° image, so detail is 3840 of the source's 4320 px across (89%) and all 2160 down.
+- **Step 3B (vertical drawn squeezed into the 16:9 frame, rendered to 1080x1920): failed.** Not pursued, because the owner makes vertical video by cropping 9:16 out of the 16:9 picture.
+- **Built (2026-12-22), not yet tried in Resolve:**
+  - `resolve/DropReframer.fuse`: our own kernel and controls, and `resolve/DropReframer.setting`, the Edit page effect without keyframes. Dev install: `tests/phase3/install_dev.sh`.
+  - `keyframes.py`, `effect_setting.py` and `make_drops.py`. The exact frame rate and the video's edit list come from the MP4 header, through `audio.mp4_tracks` (refactored from `edit_starts`; the phase 2 audio tests still pass). `make_drops.py` refuses a `drops.csv` whose `settings.json` predates the timing correction, so moves are never placed 22.7 ms early.
+  - **Kernel against KartaVR** (`tests/phase3/test_kernel.py`): both kernels compiled as C++. Over 36 views (all projections, 16:9, 9:16, 2:1 and 1:1 outputs, Field Of View 0.2 to 1.7), every pixel samples within 0.009 source px of KartaVR's position. KartaVR gives NaN at the exact image centre; ours doesn't.
+  - **Motion logic** (`tests/phase3/test_motion.lua`, run against the Fuse itself): 60 checks, covering turn directions, the 5° rule, easing, the same way back, no jumps, horizon level, and drop views taking turns.
+  - **Keyframes** (`tests/phase3/test_keyframes.py`): hold restarts (b1, c1, min-home), cuts, the video ending during a hold, drops near the start, and 12 hours at 24, 25, 23.976, 29.97 and 59.94 fps. Every move lands within half a frame and is home within 1 frame. Also an end-to-end run whose `.setting` loads as a Lua table.
+  - **Metal build check** (`tests/phase3/test_metal.py`): each kernel is compiled as Metal on this Mac with stand-ins for Resolve's DCTL names. It was added after the first try in Resolve showed a black picture: the kernel used `half`, a type name in Metal, as a variable. The probe's and KartaVR's kernels pass it as controls.
+  - **Real set (2026-12-22):** after `drop_finder.py` moved the owner's `drops.csv` by +22.7 ms (133 rows, every review kept), `make_drops.py` made **DropReframer HeTheySet**: 85 accepted drops gave 85 visits and 340 keyframes at 24 fps, with a 15 s hold. For example, the drop at 82.153 s lands on frame 1972 (82.167 s). `drop_finder.py --review` only serves the page from the last full run; it doesn't reanalyse or retime.
+  - **Step 4 in Resolve (owner, 2026-12-22):** after the `half` fix the effect unwarps correctly. Use View hides and shows the optional views' controls in the Edit page Inspector. Moves are smooth, and the effect works on the vertical timeline. Playback speed was not checked.
+  - **Automatic Edit View, first try (2026-12-22):** the orange frame showed, and Edit View survived saving and reopening, but Edit View didn't switch. Likely cause: the guard against switching during loading was a flag set after the first frame was drawn, and Fusion runs drawing separately from the code that handles control changes, so that code never saw the flag. Replaced by remembering each control's first reported value and switching only when it changes later. Each switch prints `[DropReframer] Edit View -> X` to the Console.
+  - **Automatic Edit View, second try (2026-12-22): works.** The fix above didn't help: nothing printed. The switching moved to the drawing code (`DR_changedView`), and Resolve then switched Edit View to B, A, C and E as each was adjusted. The control-change function's own Console lines never appeared, although it does hide and show Use View's controls, so it now does only that. Ticking Use View doesn't switch Edit View; the owner doesn't need it to. Adding a view to Drop Views when Use View is ticked was asked for but not built: it would also put the view into the rotation for every drop without a view of its own, which defeats choosing views per drop. Owner's decision (2026-12-22): Drop Views stays as the user sets it; ticking Use View doesn't change it.
+  - **Checkpoint, full edit (owner, 2026-12-22): passed.** Everything works as expected with **DropReframer HeTheySet**, including moves landing on the drops.
+  - **One effect for every set (owner's concern, 2026-12-22):** an effect file per set should be avoided. Load Drops probe (`tests/phase3/load_probe/`):
+    - A button's script in free Resolve has no file access: Lua's `io` and `bmd.readfile` are both missing.
+    - On the Edit page the button is given the group round the Fuse; `comp:FindTool` finds the Fuse.
+    - The button can set keyframes from text: `AddModifier("Position", "BezierSpline")` followed by `Position[frame] = value` set all 3 test keyframes.
+    - The Fuse's drawing code does have `io` and `bmd.readfile`.
+    - **Load Drops, first try (2026-12-22):** keyframes were replaced, not doubled. But an extra keyframe appeared at the playhead, the easing changed, and the camera drifted during holds. The button had fallen back to setting keyframes one by one, which leaves the keyframe Resolve adds when Position is first animated, and gives smooth curves that overshoot around each hold. Fixed by building the whole curve with `comp:BezierSpline`, writing every keyframe into it at once with straight segments marked linear, and only then attaching it to Position. Status now names the method used.
+    - **Second try (2026-12-22):** "one step" and no extra keyframe, but the camera still drifted during holds. **DropReframer HeTheySet** has keyframes on the same frames and no drift (owner). So a curve written by script doesn't behave like one loaded from an effect file. Load Drops now makes the curve the way an effect file does: `comp:Paste` of a BezierSpline with exactly the same keyframes and handles, connected to Position. The earlier curve is deleted. Writing by script and setting keyframes one by one remain as fallbacks, and Status reports a read-back check (mid-move should be 1.5, mid-hold 2).
+    - **Third try (2026-12-22):** paste didn't take effect, and the fallback wrote the curve by script. The read-back showed the problem: the first keyframe was stored correctly (1960 = 1, handle {1964, 1.333}), yet the curve evaluated to 1.0041 mid-move instead of 1.5, and 2.1709 mid-hold instead of 2, which is the drift. Likely reason the paste wasn't used: the pasted curve was looked for in the comp's tool list, which probably doesn't list curves. Now the curve gets a free name before pasting, is found by that name, and Status reports what the paste did.
+    - **Fourth try (2026-12-22):** `comp:Paste` returned false, so a button can't paste a curve. Working theory: a script must give handles as offsets from the keyframe, whereas an effect file gives them as positions. Read as offsets, our handle {1964, 1.333} would sit about 1,964 frames away, which fits both readings. Load Drops now writes the curve with offset handles, checks that it plays back straight (mid-move halfway between the keyframes, mid-hold exactly the hold value), and otherwise tries position handles. It keeps the one that passes, deletes the others, and reports both readings.
+      Result in Resolve: "Loaded 340 keyframes for HeTheySet (handles as offsets). Tried handles as offsets: mid-move 1.5000, mid-hold 2.0000." Offsets pass on the first try, so the theory holds: a script gives handles as offsets, an effect file as positions. Position handles stay as a fallback in case a later Resolve changes this.
+      Owner checked playback against DropReframer HeTheySet: it matches. The probe effects (DropReframerProbe, DropLoadProbe) were removed from Resolve's folders; DropReframer HeTheySet stays installed as a reference. Their sources stay in tests/phase3.
+      `make_effect.py` renamed to `make_drops.py` (owner, 2026-12-22), since it writes the `.drops` file, not an effect.
+  - **Known limit:** the effect is regenerated from scratch, so views aimed on the clip must be aimed again after rerunning `make_drops.py`.
+
 ## 10. After all phases: ideas to act on later
 
-Not scheduled. Revisit once phases 0 to 5 are done. Nothing here is decided.
+Not scheduled. Revisit once phases 0 to 4 are done. Nothing here is decided.
+
+**A version for people who aren't coders**
+
+- Goal: no Terminal, no command-line options and no Python to install; it installs and works like a Resolve plugin such as KartaVR, not as a standalone app. Set aside on 2026-12-21 as too much work for now.
+- Likely approach: the Drop Finder becomes a web page shipped in the plugin folder, with audio reading, the edit-list correction, detection, sync and the review screen in JavaScript. The effect, a Fuse, then picks up the accepted drops. Python stays as the reference detector for `evaluate.py`, with a test that both find the same drops.
+- Unknowns to test first: whether Safari and Chrome can read the audio straight from a 30 GB video (if not, the user exports the audio from Resolve first); whether a Fuse in free Resolve can read a file or open a page; and whether the effect can take drop times from a file or needs them written in as keyframes.
+- Other routes considered: everything inside Resolve (a Fuse button reads exported audio; depends on file access, and there's no proper review screen), or a bundled Python helper (blocked by macOS unless signed and notarized, which needs an Apple Developer account, and about 60 MB larger).
 
 **Learning from reviews**
 

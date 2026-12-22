@@ -1,0 +1,153 @@
+--[[
+DropReframerProbe: phase 3 step 1. Answers, inside an Edit page effect:
+  - what size the source image arrives at (full 4320x2160, or scaled to the timeline?)
+  - what the comp's frame format is (does it follow the timeline, 16:9 and 9:16?)
+  - how Resolve fits an output that differs in size from the source.
+The output is the source stretched to the chosen size, with a red border (shows cropping),
+a white circle (stays round only if nothing is squeezed) and a centre cross.
+--]]
+
+FuRegisterClass("DropReframerProbe", CT_Tool, {
+	REGS_Name = "DropReframerProbe",
+	REGS_Category = "DropReframer",
+	REGS_OpIconString = "DRP",
+	REGS_OpDescription = "Probe: reports image and timeline sizes for the Drop Reframer.",
+	REG_Version = 1,
+})
+
+ProbeParams = [[
+	int dstSize[2];
+	int srcCompOrder;
+	float targetAspect;
+]]
+
+ProbeKernel = [[
+__KERNEL__ void ProbeKernel(__CONSTANTREF__ ProbeParams *params, __TEXTURE2D__ src, __TEXTURE2D_WRITE__ dst)
+{
+	DEFINE_KERNEL_ITERATORS_XY(x, y);
+	float w = (float)params->dstSize[0];
+	float h = (float)params->dstSize[1];
+	float u = ((float)x + 0.5f) / w;
+	float v = ((float)y + 0.5f) / h;
+	float4 col = _tex2DVec4(src, u, v);
+
+	// Circle and cross are drawn in the shape the picture is meant to be shown at
+	// (targetAspect = width/height), so a squeezed frame shows them round once unsqueezed.
+	float a = params->targetAspect;
+	float px = (u - 0.5f) * a;
+	float py = v - 0.5f;
+	float m = _fminf(a, 1.0f);
+	float t = 0.006f * m;
+	float r = _sqrtf(px * px + py * py);
+
+	if (_fabs(r - 0.4f * m) < t) col = to_float4(1.0f, 1.0f, 1.0f, 1.0f);
+	if ((_fabs(px) < t && _fabs(py) < 0.1f * m) || (_fabs(py) < t && _fabs(px) < 0.1f * m))
+		col = to_float4(1.0f, 1.0f, 0.0f, 1.0f);
+	float b = _fmaxf(4.0f, _fminf(w, h) * 0.012f);
+	if ((float)x < b || (float)y < b || (float)x >= w - b || (float)y >= h - b)
+		col = to_float4(1.0f, 0.0f, 0.0f, 1.0f);
+
+	_tex2DVec4Write(dst, x, y, col);
+}
+]]
+
+function Create()
+	InInfo = self:AddInput("Info", "Info", {
+		LINKID_DataType = "Text",
+		INPID_InputControl = "TextEditControl",
+		TEC_Lines = 8,
+		TEC_ReadOnly = true,
+		INP_External = false,
+		INP_Passive = true,
+	})
+	InOutputSize = self:AddInput("Output Size", "OutputSize", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "MultiButtonControl",
+		INP_Default = 0,
+		INP_Integer = true,
+		INP_MinScale = 0, INP_MaxScale = 4,
+		INP_MinAllowed = 0, INP_MaxAllowed = 4,
+		{ MBTNC_AddButton = "Source" },
+		{ MBTNC_AddButton = "Comp Format" },
+		{ MBTNC_AddButton = "1920x1080" },
+		{ MBTNC_AddButton = "1080x1920" },
+		{ MBTNC_AddButton = "Squeezed 9:16" },
+	})
+	InImage = self:AddInput("Image", "Image", {
+		LINKID_DataType = "Image",
+		LINK_Main = 1,
+		INP_AcceptsGPUImages = true,
+	})
+	OutImage = self:AddOutput("Output", "Output", {
+		LINKID_DataType = "Image",
+		LINK_Main = 1,
+	})
+end
+
+local function compFormat(tool)
+	local ok, prefs = pcall(function() return tool.Comp:GetPrefs("Comp.FrameFormat") end)
+	if ok and type(prefs) == "table" then return prefs end
+	return nil
+end
+
+local lastInfo = nil
+
+function Process(req)
+	local src = InImage:GetValue(req)
+	local mode = InOutputSize:GetValue(req).Value
+	local ff = compFormat(self)
+
+	local w, h = src.Width, src.Height
+	if (mode == 1 or mode == 4) and ff and ff.Width and ff.Height then
+		w, h = math.floor(ff.Width), math.floor(ff.Height)
+	elseif mode == 2 then
+		w, h = 1920, 1080
+	elseif mode == 3 then
+		w, h = 1080, 1920
+	end
+
+	local dw = src.DataWindow
+	local info = string.format(
+		"Source: %dx%d  original %sx%s  data window %dx%d  pixel aspect %.3f:%.3f\n" ..
+		"Comp format: %s\n" ..
+		"Output: %dx%d (mode %d)",
+		src.Width, src.Height, tostring(src.OriginalWidth), tostring(src.OriginalHeight),
+		dw:Width(), dw:Height(), src.XScale or 0, src.YScale or 0,
+		ff and string.format("%sx%s  aspect %s:%s  rate %s", tostring(ff.Width), tostring(ff.Height),
+			tostring(ff.AspectX), tostring(ff.AspectY), tostring(ff.Rate)) or "not available",
+		w, h, mode)
+	if info ~= lastInfo then
+		lastInfo = info
+		print("[DropReframerProbe] " .. info:gsub("\n", " | "))
+		pcall(function() InInfo:SetSource(Text(info), 0, 0) end)
+	end
+
+	local dst = Image{
+		IMG_Like = src,
+		IMG_Width = w,
+		IMG_Height = h,
+		IMG_DataWindow = ImgRectI(0, 0, w, h),
+		IMAT_OriginalWidth = w,
+		IMAT_OriginalHeight = h,
+		IMG_XScale = 1.0,
+		IMG_YScale = 1.0,
+		IMG_Depth = IMDP_128bitFloat,
+		IMG_DeferAlloc = true,
+	}
+
+	local node = DVIPComputeNode(req, "ProbeKernel", ProbeKernel, "ProbeParams", ProbeParams)
+	local params = node:GetParamBlock(ProbeParams)
+	params.dstSize[0] = w
+	params.dstSize[1] = h
+	params.srcCompOrder = src:IsMask() and 1 or 15
+	params.targetAspect = (mode == 4) and (9.0 / 16.0) or (w / h)
+	node:SetParamBlock(params)
+	node:AddSampler("RowSampler", TEX_FILTER_MODE_LINEAR, TEX_ADDRESS_MODE_DUPLICATE, TEX_NORMALIZED_COORDS_TRUE)
+	node:AddInput("src", src)
+	node:AddOutput("dst", dst)
+	if not node:RunSession(req) then
+		dump(node:GetErrorLog())
+		dst = nil
+	end
+	OutImage:Set(req, dst)
+end

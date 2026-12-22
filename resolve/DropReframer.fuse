@@ -1,0 +1,719 @@
+--[[
+DropReframer: reframes an equirectangular 360 image (any size; with "Stretch frame to all
+corners" the whole frame is read as 360x180 degrees) into a flat view.
+
+Controls match KartaVR's Reframe360 Ultra (Field Of View, Pitch, Yaw, Roll, projection sliders,
+Auto Resolution, Width, Height, Output ST Map, Edges), with the same meaning and sign
+conventions, so values copied from KartaVR give the same picture. On top of that:
+  - Views A to H, each with its own Field Of View, Pitch, Yaw, Roll. A and B are always on;
+    C to H are optional, shown once their "Use View" box is ticked.
+  - Edit View: show one view full-time while aiming it, with an orange frame round the
+    picture. Changing a view's sliders switches Edit View to that view; set it back to Off
+    to follow the keyframes.
+  - Position (the only keyframed control): 1 = home, 2 = first drop view, 3 = home, ...
+    Odd is always home; 1.5 is halfway through a move. Easing is applied here, so keyframes
+    can be linear.
+  - Home view, drop views ("B" or "B,C,D", taking turns), and turn direction.
+  - Visit Views: the view for each visit, from drops.csv's view column; blank uses Drop Views.
+
+Licence: LGPL 3.0 (see the project's licence). Written from scratch; KartaVR's Reframe360 Ultra
+(Stefan Sietzen, David Kohen, Andrew Hazelden) is the reference it is checked against.
+--]]
+
+FuRegisterClass("DropReframer", CT_Tool, {
+	REGS_Name = "DropReframer",
+	REGS_Category = "DropReframer",
+	REGS_OpIconString = "DRf",
+	REGS_OpDescription = "Reframes 360 video between saved views, keyframed by drop times.",
+	REGS_IconID = "Icons.Tools.Icons.SphericalCamera",
+	REG_Version = 1,
+})
+
+DR_LETTERS = { "A", "B", "C", "D", "E", "F", "G", "H" }
+
+-- Load Drops button. Its script runs apart from the rest of the Fuse, with no file access, and
+-- on the Edit page it is given the group round the Fuse, so it finds the Fuse by name. It reads
+-- the Drop Data text (put there from the chosen file by Process) and writes Position keyframes,
+-- Visit Views and the Use View boxes. Tested by tests/phase3/test_load_drops.lua.
+DR_LoadScript = [=[
+local function reg(t)
+	local ok, a = pcall(function() return t:GetAttrs().TOOLS_RegID end)
+	return ok and a or "?"
+end
+local fuse = tool
+if reg(fuse) ~= "Fuse.DropReframer" then
+	local ok, found = pcall(function() return comp:FindTool("DropReframer1") end)
+	if ok and found then fuse = found end
+end
+local function status(s)
+	print("[DropReframer] " .. s)
+	pcall(function() fuse:SetInput("Status", s) end)
+end
+if reg(fuse) ~= "Fuse.DropReframer" then
+	status("Load Drops: couldn't find the effect")
+	return
+end
+
+local text = (fuse:GetInput("DropData") or ""):gsub("\r", "")
+if text == "" then
+	local path = fuse:GetInput("DropFile") or ""
+	status(path == "" and "Pick the set's .drops file under Drop File first."
+		or "Couldn't read " .. path .. ". Play or move the playhead once, then try again.")
+	return
+end
+if not text:find("^DropReframer drops") then
+	status("That file wasn't made by make_drops.py.")
+	return
+end
+local function field(name) return text:match("\n" .. name .. " ([^\n]*)") or "" end
+
+local keys, order = {}, {}
+for fs, vs in field("keys"):gmatch("(%d+)%s+(%d+)") do
+	local f, v = tonumber(fs), tonumber(vs)
+	if keys[f] == nil then order[#order + 1] = f end
+	keys[f] = v
+end
+table.sort(order)
+if #order == 0 then
+	status("The file has no keyframes.")
+	return
+end
+
+-- Straight segments between keyframes: the Fuse does the easing. Each handle sits a third of
+-- the way to the neighbouring keyframe. An effect file stores handles as positions; a curve
+-- written by script turned out to play back wrongly with positions (an overshoot of 0.17
+-- during holds), so both encodings are tried and the one that plays back straight is kept.
+local function keyframesAs(encoding)
+	local kf = {}
+	for i, f in ipairs(order) do
+		local v, k = keys[f], { keys[f] }
+		local function handle(nf)
+			local dt, dv = (nf - f) / 3, (keys[nf] - v) / 3
+			if encoding == "offsets" then return { dt, dv } end
+			return { f + dt, v + dv }
+		end
+		if i > 1 then k.LH = handle(order[i - 1]) end
+		if i < #order then k.RH = handle(order[i + 1]) end
+		kf[f] = k
+	end
+	return kf
+end
+
+-- Position halfway through the first move should be halfway between its keyframes, and
+-- halfway through the first hold exactly the hold's value.
+local function playsStraight()
+	local a, b, c = order[1], order[2], order[3]
+	if not c then return true, "" end
+	local okm, m = pcall(function() return fuse:GetInput("Position", (a + b) / 2) end)
+	local okh, h = pcall(function() return fuse:GetInput("Position", math.floor((b + c) / 2)) end)
+	m = okm and type(m) == "number" and m or nil
+	h = okh and type(h) == "number" and h or nil
+	local good = m and h and math.abs(m - (keys[a] + keys[b]) / 2) < 0.01 and math.abs(h - keys[b]) < 0.001
+	return good, string.format("mid-move %s, mid-hold %s", m and string.format("%.4f", m) or "?",
+		h and string.format("%.4f", h) or "?")
+end
+
+local method, tried = nil, {}
+local ok, err = pcall(function()
+	comp:StartUndo("Load Drops")
+	local old = nil
+	pcall(function() old = fuse.Position:GetConnectedOutput():GetTool() end)
+	local made, kept = {}, nil
+	-- The first curve made also tells whether curves can be made at all.
+	local first = nil
+	pcall(function() first = comp:BezierSpline({}) end)
+	if first then
+		for i, encoding in ipairs({ "offsets", "positions" }) do
+			local spline = (i == 1) and first or comp:BezierSpline({})
+			spline:SetKeyFrames(keyframesAs(encoding), true)
+			fuse:ConnectInput("Position", spline)
+			made[#made + 1] = spline
+			local good, info = playsStraight()
+			tried[#tried + 1] = "handles as " .. encoding .. ": " .. info
+			kept = spline
+			if good then
+				method = "handles as " .. encoding
+				break
+			end
+		end
+		if not method then method = "no encoding played back straight; holds may drift" end
+		-- Remove curves tried and not kept (they may linger unconnected).
+		for _, spline in ipairs(made) do
+			if spline ~= kept then pcall(function() spline:Delete() end) end
+		end
+	else
+		method = "one by one, so the easing may differ"
+		pcall(function() fuse:ConnectInput("Position", nil) end)
+		fuse:AddModifier("Position", "BezierSpline")
+		for _, f in ipairs(order) do fuse.Position[f] = keys[f] end
+	end
+	-- Remove the curve this replaces, so reloading doesn't leave unused curves behind.
+	if old and kept and old ~= kept then pcall(function() old:Delete() end) end
+	fuse:SetInput("VisitViews", field("visits"))
+	for l in field("views"):gmatch("%a") do fuse:SetInput("UseView" .. l:upper(), 1) end
+	comp:EndUndo(true)
+end)
+if not ok then
+	status("Load Drops failed: " .. tostring(err))
+	return
+end
+local check = #tried > 0 and (" Tried " .. table.concat(tried, "; ") .. ".") or ""
+
+local note = ""
+local num, den = field("fps"):match("^(%d+)/?(%d*)")
+local fileRate = num and tonumber(num) / (den ~= "" and tonumber(den) or 1)
+local okRate, rate = pcall(function() return comp:GetPrefs("Comp.FrameFormat.Rate") end)
+if fileRate and okRate and type(rate) == "number" and math.abs(rate - fileRate) > 0.01 then
+	note = string.format(" Warning: the drops were timed at %.3f fps but this timeline runs at %.3f fps;"
+		.. " run make_drops.py again with --fps.", fileRate, rate)
+end
+status(string.format("Loaded %d keyframes for %s (%s).", #order, field("set") ~= "" and field("set") or "this set", method) .. note .. check)
+]=]
+DR_OPPOSITE_TOLERANCE = 5.0 -- degrees: within this of 180, Shortest always turns right
+
+----------------------------------------------------------------------------------------------
+-- Pure logic (no Fusion calls), tested by tests/phase3/test_motion.lua
+
+-- "B,C,D" -> {2, 3, 4}. Unknown letters, and views switched off (enabled[i] == false), are
+-- skipped; nothing left -> {2} (View B, always on).
+function DR_parseDropViews(text, enabled)
+	local list = {}
+	for ch in string.gmatch(string.upper(text or ""), "[A-Z]") do
+		for i, l in ipairs(DR_LETTERS) do
+			if l == ch and not (enabled and enabled[i] == false) then list[#list + 1] = i end
+		end
+	end
+	if #list == 0 then list = { 2 } end
+	return list
+end
+
+-- Home view index, falling back to A if the chosen view is switched off.
+function DR_homeView(index, enabled)
+	if index < 1 or index > #DR_LETTERS or (enabled and enabled[index] == false) then return 1 end
+	return index
+end
+
+-- Visit Views text, one entry per visit: "B,,C,-,D" -> {2, 0, 3, 0, 4}. 0 (blank, "-",
+-- unknown, or a view switched off) means "use the Drop Views rotation" for that visit.
+function DR_parseVisitViews(text, enabled)
+	local list = {}
+	for token in string.gmatch((text or "") .. ",", "([^,]*),") do
+		local ch = string.upper(string.match(token, "^%s*(.-)%s*$"))
+		local v = 0
+		for i, l in ipairs(DR_LETTERS) do
+			if l == ch and not (enabled and enabled[i] == false) then v = i end
+		end
+		list[#list + 1] = v
+	end
+	return list
+end
+
+-- View index for an integer Position k: odd -> home, even 2n -> visit n's view: the one
+-- chosen in Visit Views if any, otherwise the drop views taking turns.
+function DR_viewAt(k, home, drops, visits)
+	if k % 2 == 1 then return home end
+	local n = k / 2
+	if visits and visits[n] and visits[n] > 0 then return visits[n] end
+	return drops[((n - 1) % #drops) + 1]
+end
+
+-- Wrap degrees into (-180, 180].
+function DR_wrap180(a)
+	a = a % 360.0
+	if a > 180.0 then a = a - 360.0 end
+	return a
+end
+
+-- Yaw change from home to a drop view. turn: 0 Shortest, 1 Left, 2 Right. Right = +yaw.
+function DR_yawDelta(fromYaw, toYaw, turn)
+	local d = DR_wrap180(toYaw - fromYaw)
+	if turn == 1 then
+		if d > 0 then d = d - 360.0 end
+	elseif turn == 2 then
+		if d < 0 then d = d + 360.0 end
+	else
+		if math.abs(d) >= 180.0 - DR_OPPOSITE_TOLERANCE and d < 0 then d = d + 360.0 end
+	end
+	return d
+end
+
+-- Index of the first view whose values differ between two frames' views, or nil. last == nil
+-- (the first frame drawn) never counts as a change.
+function DR_changedView(last, views)
+	if last == nil then return nil end
+	for i, v in ipairs(views) do
+		local o = last[i]
+		if o == nil or o.fov ~= v.fov or o.pitch ~= v.pitch or o.yaw ~= v.yaw or o.roll ~= v.roll then
+			return i
+		end
+	end
+	return nil
+end
+
+-- True when Position was changed by hand: a different value on the same frame as last drawn.
+-- During playback the frame changes too, so keyframed motion never counts.
+function DR_positionEdited(last, time, value)
+	return last ~= nil and last.time == time and last.value ~= value
+end
+
+function DR_smooth(t)
+	return t * t * (3.0 - 2.0 * t)
+end
+
+-- views[i] = {fov=, pitch=, yaw=, roll=}. Returns the view to show for Position p.
+function DR_resolveView(views, home, drops, turn, p, visits)
+	if p < 1 then p = 1 end
+	local k = math.floor(p)
+	local f = p - k
+	if f <= 0 then return views[DR_viewAt(k, home, drops, visits)] end
+
+	local outbound = (k % 2 == 1) -- odd -> even: leaving home
+	local drop = views[DR_viewAt(outbound and k + 1 or k, home, drops, visits)]
+	local h = views[home]
+	-- e = how far from home towards the drop view
+	local e = DR_smooth(f)
+	if not outbound then e = 1.0 - e end
+
+	local function mix(a, b) return a + (b - a) * e end
+	return {
+		fov = mix(h.fov, drop.fov),
+		pitch = mix(h.pitch, drop.pitch),
+		yaw = h.yaw + e * DR_yawDelta(h.yaw, drop.yaw, turn),
+		roll = h.roll + e * DR_wrap180(drop.roll - h.roll),
+	}
+end
+
+local function matmul(a, b)
+	local c = {}
+	for i = 0, 2 do
+		for j = 0, 2 do
+			c[i * 3 + j + 1] = a[i * 3 + 1] * b[j + 1] + a[i * 3 + 2] * b[j + 4] + a[i * 3 + 3] * b[j + 7]
+		end
+	end
+	return c
+end
+
+-- Rotation (row-major, 9 numbers) for a view in degrees, with KartaVR's conventions:
+-- applied to a ray as Yaw * Pitch * Roll.
+function DR_rotation(yawDeg, pitchDeg, rollDeg)
+	local r = math.pi / 180.0
+	local y, p, o = (yawDeg - 90.0) * r, -pitchDeg * r, -rollDeg * r
+	local cy, sy, cp, sp, co, so = math.cos(y), math.sin(y), math.cos(p), math.sin(p), math.cos(o), math.sin(o)
+	local Y = { cy, 0, sy, 0, 1, 0, -sy, 0, cy }
+	local P = { 1, 0, 0, 0, cp, -sp, 0, sp, cp }
+	local R = { co, -so, 0, so, co, 0, 0, 0, 1 }
+	return matmul(matmul(Y, P), R)
+end
+
+----------------------------------------------------------------------------------------------
+-- GPU kernel
+
+DRParams = [[
+	float m[9];
+	float fov;
+	float isTiny;
+	float isRect;
+	int showST;
+	int editFrame;
+	int dstSize[2];
+	int srcSize[2];
+	int srcCompOrder;
+]]
+
+DRKernel = [[
+// Output position (u, v in 0..1, v up) -> source position in the equirectangular image.
+__DEVICE__ float2 dr_map(float u, float v, float aspect, float fov, float isTiny, float isRect,
+	float m0, float m1, float m2, float m3, float m4, float m5, float m6, float m7, float m8)
+{
+	// Ray through the output pixel; fov is a focal length: 1 = 90 degrees across the width.
+	float dx = (u - 0.5f) * 2.0f;
+	float dy = (v - 0.5f) * 2.0f / aspect;
+	float dz = fov;
+
+	float px = dx / dz;
+	float py = dy / dz;
+	float r = _sqrtf(px * px + py * py);
+	float phi = _atan2f(py, px);
+	float cphi = _cosf(phi);
+	float sphi = _sinf(phi);
+
+	// Fisheye: angle from the view centre equals the distance in the image plane.
+	float fx = _sinf(r) * cphi, fy = _sinf(r) * sphi, fz = _cosf(r);
+	// Tiny planet: stereographic.
+	float t = 3.14159265358979f - 2.0f * _atan2f(2.0f, r);
+	float tx = _sinf(t) * cphi, ty = _sinf(t) * sphi, tz = _cosf(t);
+	// Rectilinear (flat).
+	float n = _sqrtf(dx * dx + dy * dy + dz * dz);
+	float rx = dx / n, ry = dy / n, rz = dz / n;
+
+	float bx = fx + (tx - fx) * isTiny, by = fy + (ty - fy) * isTiny, bz = fz + (tz - fz) * isTiny;
+	bx = bx + (rx - bx) * isRect; by = by + (ry - by) * isRect; bz = bz + (rz - bz) * isRect;
+
+	float wx = m0 * bx + m1 * by + m2 * bz;
+	float wy = m3 * bx + m4 * by + m5 * bz;
+	float wz = m6 * bx + m7 * by + m8 * bz;
+	float wn = _sqrtf(wx * wx + wy * wy + wz * wz);
+
+	float su = -_atan2f(wz, wx) / (2.0f * 3.14159265358979f);
+	su = su - _floor(su);
+	float c = _fminf(1.0f, _fmaxf(-1.0f, -wy / wn));
+	float sv = _acosf(c) / 3.14159265358979f;
+	return to_float2(su, sv);
+}
+
+__KERNEL__ void DRKernel(__CONSTANTREF__ DRParams *params, __TEXTURE2D__ src, __TEXTURE2D_WRITE__ dst)
+{
+	DEFINE_KERNEL_ITERATORS_XY(x, y);
+	float w = (float)params->dstSize[0];
+	float h = (float)params->dstSize[1];
+	float u = ((float)x + 0.5f) / w;
+	float v = ((float)y + 0.5f) / h;
+
+	float2 s = dr_map(u, v, w / h, params->fov, params->isTiny, params->isRect,
+		params->m[0], params->m[1], params->m[2], params->m[3], params->m[4],
+		params->m[5], params->m[6], params->m[7], params->m[8]);
+
+	// Read the source by its own size: keep rows away from the poles' edge so they never wrap.
+	float edge = 0.5f / (float)params->srcSize[1];
+	float sv = _fminf(1.0f - edge, _fmaxf(edge, s.y));
+
+	float4 col;
+	if (params->showST) {
+		col = to_float4(s.x, s.y, 0.0f, 1.0f);
+	} else {
+		col = _tex2DVec4(src, s.x, sv);
+		// Orange frame while Edit View is on, so it can't be left on by mistake.
+		float b = _fmaxf(4.0f, 0.008f * _fminf(w, h));
+		float fx = (float)x, fy = (float)y;
+		if (params->editFrame && (fx < b || fy < b || fx >= w - b || fy >= h - b))
+			col = to_float4(1.0f, 0.45f, 0.0f, 1.0f);
+	}
+	_tex2DVec4Write(dst, x, y, col);
+}
+]]
+
+----------------------------------------------------------------------------------------------
+-- Controls
+
+function Create()
+	local function angle(name, id, lo, hi, visible)
+		return self:AddInput(name, id, {
+			LINKID_DataType = "Number",
+			INPID_InputControl = "ScrewControl",
+			INP_MinScale = lo,
+			INP_MaxScale = hi,
+			INP_Default = 0.0,
+			IC_Visible = visible,
+		})
+	end
+
+	InDropFile = self:AddInput("Drop File", "DropFile", {
+		LINKID_DataType = "Text",
+		INPID_InputControl = "FileControl",
+		FC_IsSaver = false,
+		FC_ClipBrowse = false,
+	})
+	InLoadDrops = self:AddInput("Load Drops", "LoadDrops", {
+		INPID_InputControl = "ButtonControl",
+		BTNCS_Execute = DR_LoadScript,
+	})
+	InStatus = self:AddInput("Status", "Status", {
+		LINKID_DataType = "Text",
+		INPID_InputControl = "TextEditControl",
+		TEC_Lines = 2,
+		TEC_ReadOnly = true,
+		INP_Passive = true,
+	})
+	-- The chosen file's text, filled in by Process (the button can't read files). Not shown.
+	InDropData = self:AddInput("Drop Data", "DropData", {
+		LINKID_DataType = "Text",
+		INPID_InputControl = "TextEditControl",
+		INP_Passive = true,
+		IC_Visible = false,
+	})
+	InEditView = self:AddInput("Edit View", "EditView", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "ComboControl",
+		INP_Default = 0,
+		INP_Integer = true,
+		{ CCS_AddString = "Off" },
+		{ CCS_AddString = "A" }, { CCS_AddString = "B" }, { CCS_AddString = "C" }, { CCS_AddString = "D" },
+		{ CCS_AddString = "E" }, { CCS_AddString = "F" }, { CCS_AddString = "G" }, { CCS_AddString = "H" },
+	})
+	InPosition = self:AddInput("Position", "Position", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "SliderControl",
+		INP_MinScale = 1.0,
+		INP_MaxScale = 10.0,
+		INP_MinAllowed = 1.0,
+		INP_Default = 1.0,
+	})
+	InHomeView = self:AddInput("Home View", "HomeView", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "ComboControl",
+		INP_Default = 0,
+		INP_Integer = true,
+		{ CCS_AddString = "A" }, { CCS_AddString = "B" }, { CCS_AddString = "C" }, { CCS_AddString = "D" },
+		{ CCS_AddString = "E" }, { CCS_AddString = "F" }, { CCS_AddString = "G" }, { CCS_AddString = "H" },
+	})
+	InDropViews = self:AddInput("Drop Views", "DropViews", {
+		LINKID_DataType = "Text",
+		INPID_InputControl = "TextEditControl",
+		TEC_Lines = 1,
+		INPS_DefaultText = "B",
+	})
+	-- Filled in by make_drops.py from drops.csv's view column: the view for each visit, in
+	-- order ("B,,C"). A blank entry uses Drop Views.
+	InVisitViews = self:AddInput("Visit Views", "VisitViews", {
+		LINKID_DataType = "Text",
+		INPID_InputControl = "TextEditControl",
+		TEC_Lines = 2,
+		INPS_DefaultText = "",
+	})
+	InTurn = self:AddInput("Turn Direction", "TurnDirection", {
+		LINKID_DataType = "Number",
+		INPID_InputControl = "MultiButtonControl",
+		INP_Default = 0,
+		INP_Integer = true,
+		INP_MinScale = 0, INP_MaxScale = 2,
+		INP_MinAllowed = 0, INP_MaxAllowed = 2,
+		{ MBTNC_AddButton = "Shortest" },
+		{ MBTNC_AddButton = "Left" },
+		{ MBTNC_AddButton = "Right" },
+	})
+
+	-- Views A and B are always on. C to H are optional: off by default, and their controls
+	-- are shown only once "Use View" is ticked.
+	InViews, InUseView = {}, {}
+	for i, l in ipairs(DR_LETTERS) do
+		local optional = i > 2
+		if optional then
+			InUseView[i] = self:AddInput("Use View " .. l, "UseView" .. l, {
+				LINKID_DataType = "Number",
+				INPID_InputControl = "CheckboxControl",
+				INP_Default = 0,
+				INP_Integer = true,
+				INP_DoNotifyChanged = true,
+			})
+		end
+		self:BeginControlNest("View " .. l, "View" .. l, i <= 2, {})
+		InViews[i] = {
+			fov = self:AddInput(l .. " Field Of View", l .. "FieldOfView", {
+				LINKID_DataType = "Number",
+				INPID_InputControl = "SliderControl",
+				INP_MinScale = 0.05,
+				INP_MaxScale = 2.0,
+				INP_MinAllowed = 0.01,
+				INP_Default = 1.0,
+				IC_Visible = not optional,
+			}),
+			pitch = angle(l .. " Pitch", l .. "Pitch", -90.0, 90.0, not optional),
+			yaw = angle(l .. " Yaw", l .. "Yaw", -180.0, 180.0, not optional),
+			roll = angle(l .. " Roll", l .. "Roll", -180.0, 180.0, not optional),
+		}
+		self:EndControlNest()
+	end
+
+	self:BeginControlNest("Image Projection", "Projection", false, {})
+		InRect = self:AddInput("Rectilinear Projection", "RectilinearProjection", {
+			LINKID_DataType = "Number",
+			INPID_InputControl = "SliderControl",
+			INP_MinScale = 0.0, INP_MaxScale = 1.0,
+			INP_Default = 1.0,
+		})
+		InTiny = self:AddInput("Tiny Planet Projection", "TinyPlanet", {
+			LINKID_DataType = "Number",
+			INPID_InputControl = "SliderControl",
+			INP_MinScale = 0.0, INP_MaxScale = 1.0,
+			INP_Default = 0.0,
+		})
+	self:EndControlNest()
+
+	self:BeginControlNest("Image", "ImageNest", false, {})
+		InAutoRes = self:AddInput("Auto Resolution", "AutoResolution", {
+			LINKID_DataType = "Number",
+			INPID_InputControl = "CheckboxControl",
+			INP_Default = 1.0,
+			INP_Integer = true,
+		})
+		InWidth = self:AddInput("Width", "Width", {
+			LINKID_DataType = "Number",
+			INPID_InputControl = "SliderControl",
+			INP_MinScale = 1, INP_MaxScale = 16384,
+			INP_MinAllowed = 1,
+			INP_Default = 3840,
+			INP_Integer = true,
+		})
+		InHeight = self:AddInput("Height", "Height", {
+			LINKID_DataType = "Number",
+			INPID_InputControl = "SliderControl",
+			INP_MinScale = 1, INP_MaxScale = 16384,
+			INP_MinAllowed = 1,
+			INP_Default = 2160,
+			INP_Integer = true,
+		})
+		InST = self:AddInput("Output ST Map", "OutputSTMap", {
+			LINKID_DataType = "Number",
+			INPID_InputControl = "CheckboxControl",
+			INP_Default = 0,
+			INP_Integer = true,
+		})
+		InEdges = self:AddInput("Edges", "Edges", {
+			LINKID_DataType = "Number",
+			INPID_InputControl = "MultiButtonControl",
+			INP_Default = 1,
+			INP_Integer = true,
+			INP_MinScale = 0, INP_MaxScale = 3,
+			INP_MinAllowed = 0, INP_MaxAllowed = 3,
+			{ MBTNC_AddButton = "Canvas" },
+			{ MBTNC_AddButton = "Wrap" },
+			{ MBTNC_AddButton = "Duplicate" },
+			{ MBTNC_AddButton = "Mirror" },
+		})
+	self:EndControlNest()
+
+	InImage = self:AddInput("Image", "Image", {
+		LINKID_DataType = "Image",
+		LINK_Main = 1,
+		INP_AcceptsGPUImages = true,
+	})
+	OutImage = self:AddOutput("Output", "Output", {
+		LINKID_DataType = "Image",
+		LINK_Main = 1,
+	})
+end
+
+----------------------------------------------------------------------------------------------
+-- Render
+
+-- Use View boxes show or hide an optional view's controls. (Switching Edit View to the view
+-- being adjusted happens in Process: on the Edit page this function's switching never took
+-- effect.)
+function NotifyChanged(inp, param, time)
+	if param == nil or InUseView == nil then return end
+	for i, use in pairs(InUseView) do
+		if inp == use then
+			local on = param.Value >= 0.5
+			for _, ctl in pairs(InViews[i]) do ctl:SetAttrs({ IC_Visible = on }) end
+			return
+		end
+	end
+end
+
+local EDGE_MODES = nil
+
+-- Read the chosen .drops file into Drop Data whenever its text differs from what is there, so a
+-- file rewritten by make_drops.py is picked up too. Only this part of the Fuse can read files.
+function DR_readDropFile(tool, path)
+	if path == nil or path == "" then return "" end
+	local ok, mapped = pcall(function() return tool.Comp:MapPath(path) end)
+	local f = io.open(ok and mapped or path, "rb")
+	if not f then return nil end
+	local text = f:read("*a")
+	f:close()
+	return text
+end
+
+function Process(req)
+	local src = InImage:GetValue(req)
+
+	local dropText = DR_readDropFile(self, InDropFile:GetValue(req).Value)
+	if dropText and dropText ~= DR_LastDropText then
+		DR_LastDropText = dropText
+		pcall(function() InDropData:SetSource(Text(dropText), 0, 0) end)
+	end
+
+	local enabled = { true, true }
+	for i = 3, #DR_LETTERS do enabled[i] = InUseView[i]:GetValue(req).Value >= 0.5 end
+
+	local views = {}
+	for i, v in ipairs(InViews) do
+		views[i] = {
+			fov = v.fov:GetValue(req).Value,
+			pitch = v.pitch:GetValue(req).Value,
+			yaw = v.yaw:GetValue(req).Value,
+			roll = v.roll:GetValue(req).Value,
+		}
+	end
+
+	local edit = InEditView:GetValue(req).Value
+
+	-- A view whose values changed since the last frame drawn is being adjusted: show it and
+	-- switch Edit View to it. Views aren't keyframed, so playback
+	-- never counts as a change, and the first frame after loading is only remembered.
+	local function switchEditView(index)
+		local done, err = pcall(function() InEditView:SetSource(Number(index), 0, 0) end)
+		print("[DropReframer] Edit View -> " .. (index == 0 and "Off" or DR_LETTERS[index])
+			.. (done and "" or (" failed: " .. tostring(err))))
+		edit = index
+	end
+	local changed = DR_changedView(DR_LastViews, views)
+	DR_LastViews = views
+	if changed and edit ~= changed then switchEditView(changed) end
+
+	-- Moving Position by hand switches Edit View off, so the camera follows it again.
+	local position = InPosition:GetValue(req).Value
+	if DR_positionEdited(DR_LastPosition, req.Time, position) and edit ~= 0 and not changed then
+		switchEditView(0)
+	end
+	DR_LastPosition = { time = req.Time, value = position }
+
+	local view
+	if edit >= 1 and edit <= 8 then
+		view = views[edit]
+	else
+		local home = DR_homeView(InHomeView:GetValue(req).Value + 1, enabled)
+		local drops = DR_parseDropViews(InDropViews:GetValue(req).Value, enabled)
+		local visits = DR_parseVisitViews(InVisitViews:GetValue(req).Value, enabled)
+		view = DR_resolveView(views, home, drops, InTurn:GetValue(req).Value, position, visits)
+	end
+
+	local w, h = src.Width, src.Height
+	if InAutoRes:GetValue(req).Value < 0.5 then
+		w = math.floor(InWidth:GetValue(req).Value)
+		h = math.floor(InHeight:GetValue(req).Value)
+	end
+
+	local dst = Image{
+		IMG_Like = src,
+		IMG_Width = w,
+		IMG_Height = h,
+		IMG_DataWindow = ImgRectI(0, 0, w, h),
+		IMAT_OriginalWidth = w,
+		IMAT_OriginalHeight = h,
+		IMG_XScale = 1.0,
+		IMG_YScale = 1.0,
+		IMG_Depth = IMDP_128bitFloat,
+		IMG_DeferAlloc = true,
+	}
+
+	local node = DVIPComputeNode(req, "DRKernel", DRKernel, "DRParams", DRParams)
+	local params = node:GetParamBlock(DRParams)
+	local m = DR_rotation(view.yaw, view.pitch, view.roll)
+	for i = 1, 9 do params.m[i - 1] = m[i] end
+	params.fov = math.max(0.01, view.fov)
+	params.isTiny = InTiny:GetValue(req).Value
+	params.isRect = InRect:GetValue(req).Value
+	params.showST = InST:GetValue(req).Value
+	params.editFrame = (edit >= 1 and edit <= 8) and 1 or 0
+	params.dstSize[0] = w
+	params.dstSize[1] = h
+	params.srcSize[0] = src.Width
+	params.srcSize[1] = src.Height
+	params.srcCompOrder = src:IsMask() and 1 or 15
+	node:SetParamBlock(params)
+
+	if EDGE_MODES == nil then
+		EDGE_MODES = { [0] = TEX_ADDRESS_MODE_BORDER, TEX_ADDRESS_MODE_WRAP, TEX_ADDRESS_MODE_DUPLICATE, TEX_ADDRESS_MODE_MIRROR }
+	end
+	local edges = InEdges:GetValue(req).Value
+	node:AddSampler("RowSampler", TEX_FILTER_MODE_LINEAR, EDGE_MODES[edges] or TEX_ADDRESS_MODE_WRAP, TEX_NORMALIZED_COORDS_TRUE)
+	node:AddInput("src", src)
+	node:AddOutput("dst", dst)
+
+	if not node:RunSession(req) then
+		dump(node:GetErrorLog())
+		dst = nil
+	end
+	OutImage:Set(req, dst)
+end
