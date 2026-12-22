@@ -2,8 +2,10 @@
 """Drop Finder: find bass drops in a DJ set and write drops.csv plus a review page.
 
     .venv/bin/python drop_finder.py ~/Desktop/HeTheySet.mp4
+    .venv/bin/python drop_finder.py set.mp4 --list-audio [--audio mixer.wav]
+    .venv/bin/python drop_finder.py set.mp4 --audio 1:L --kind line
 
-See SPEC.md section 5. Phase 1: camera audio only (macOS, uses afconvert).
+See SPEC.md section 5. macOS only (afconvert, afinfo).
 """
 import argparse
 import csv
@@ -11,208 +13,19 @@ import html
 import json
 import re
 import shlex
-import subprocess
+import shutil
 import sys
 import threading
-import wave
-from dataclasses import asdict, dataclass, fields
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import numpy as np
 
-RATE = 12000  # analysis sample rate: plenty for bass and for judging "the rest"
-HOP = 120     # 10 ms
-FPS = RATE // HOP  # envelope frames per second
-BASS = (30, 150)
-SUB = (30, 60)
-REST = (150, 5500)
-CACHE = Path.home() / "Library/Caches/drop-finder"
-VERSION = "1.1"  # change whenever detection changes, so results show what made them
+import audio
+import detectors
 
-
-@dataclass
-class Settings:
-    """Camera-audio values. All levels are dB relative to the local typical level."""
-    fast: float = 0.4          # seconds: the RMS that must spike
-    guard: float = 0.5         # the baseline stops this long before "now"
-    # Searches, surest first: name, baseline seconds, breakdown level the baseline must
-    # be at or below, and dB the spike must rise above it.
-    searches: tuple = (("long", 8.0, -8.0, 9.0), ("medium", 4.0, -6.0, 6.0),
-                       ("short", 2.0, -6.0, 6.0))
-    high: float = -4.0         # the spike must reach this
-    sub_high: float = -8.0     # sub-bass only has to reach this
-    jump: float = 4.0          # dB the peaks must jump in about a second
-    sustain: float = 4.0       # seconds the bass must last
-    sustain_share: float = 0.65  # allows short gaps in a syncopated bassline
-    balance: float = 4.0       # dB the bass must gain against the rest of the sound
-    min_gap: float = 8.0       # seconds between drops
-    ref_window: float = 300.0  # seconds used to judge the typical level
-
-    def save(self, path):
-        data = {"detector_version": VERSION, **asdict(self)}
-        path.write_text(json.dumps(data, indent=2) + "\n")
-
-    @classmethod
-    def load(cls, path):
-        """Read settings from JSON. Anything left out keeps its default."""
-        data = json.loads(Path(path).read_text())
-        data.pop("detector_version", None)
-        known = {f.name for f in fields(cls)}
-        if unknown := set(data) - known:
-            raise ValueError(f"unknown settings in {path}: {', '.join(sorted(unknown))}")
-        if "searches" in data:
-            data["searches"] = tuple((str(n), float(b), float(lo), float(d))
-                                     for n, b, lo, d in data["searches"])
-        return cls(**{k: v if k == "searches" else float(v) for k, v in data.items()})
-
-
-def extract_audio(source):
-    """Extract mono 12 kHz audio once, and reuse it while the source is unchanged."""
-    st = source.stat()
-    out = CACHE / f"{source.stem}-{st.st_size}-{int(st.st_mtime)}.wav"
-    if not out.exists():
-        CACHE.mkdir(parents=True, exist_ok=True)
-        part = out.with_suffix(".part")
-        print("Extracting audio...", file=sys.stderr)
-        subprocess.run(["afconvert", str(source), str(part), "-f", "WAVE",
-                        "-d", f"LEI16@{RATE}", "-c", "1", "--mix"], check=True)
-        part.rename(out)
-    return out
-
-
-def envelopes(path):
-    """Mean power every 10 ms for the bass, sub-bass and the rest, read a minute at a time."""
-    block, pad = 60 * RATE, RATE
-    out = []
-    with wave.open(str(path)) as w:
-        if (w.getframerate(), w.getnchannels(), w.getsampwidth()) != (RATE, 1, 2):
-            raise ValueError(f"expected {RATE} Hz mono 16-bit: {path}")
-        n = w.getnframes() // HOP * HOP
-        for start in range(0, n, block):
-            end = min(start + block, n)
-            a, b = max(0, start - pad), min(n, end + pad)
-            w.setpos(a)
-            x = np.frombuffer(w.readframes(b - a), "<i2").astype(np.float32) / 32768
-            spectrum = np.fft.rfft(x)
-            f = np.fft.rfftfreq(len(x), 1 / RATE)
-            bands = []
-            for lo, hi in (BASS, SUB, REST):
-                # Zero-phase band-pass, so the filter doesn't delay the drop.
-                gain = (np.clip((f - lo * .85) / (lo * .15), 0, 1)
-                        * np.clip((hi * 1.15 - f) / (hi * .15), 0, 1))
-                y = np.fft.irfft(spectrum * gain, len(x))[start - a:end - a]
-                bands.append((y * y).reshape(-1, HOP).mean(1))
-            out.append(np.array(bands))
-    return np.concatenate(out, axis=1)
-
-
-def db(power):
-    return 10 * np.log10(power + 1e-9)
-
-
-def smooth(x, frames):
-    """Centred moving average that shrinks at the ends."""
-    c = np.concatenate(([0.0], np.cumsum(x, dtype=np.float64)))
-    i = np.arange(len(x))
-    a = np.maximum(i - frames // 2, 0)
-    b = np.minimum(i - frames // 2 + frames, len(x))
-    return (c[b] - c[a]) / (b - a)
-
-
-def typical_level(level, window):
-    """Local loud level: 75th percentile over the surrounding window, once a second."""
-    sec = level[::FPS]
-    half = int(window / 2)
-    ref = [np.percentile(sec[max(0, i - half):i + half + 1], 75) for i in range(len(sec))]
-    return np.interp(np.arange(len(level)) / FPS, np.arange(len(sec)), ref)
-
-
-def first_hit(bass, rise, s):
-    """Start of the first strong hit near the rise, on the 10 ms (unsmoothed) curve."""
-    a = max(0, rise - int(.5 * FPS))
-    after = bass[rise:rise + int(s.sustain * FPS)]
-    strong = np.percentile(after, 90) / 4  # within 6 dB of the kicks that follow
-    hits = np.flatnonzero(bass[a:rise + int(.5 * FPS)] >= strong)
-    return a + int(hits[0]) if len(hits) else rise
-
-
-def fast_level(power, s):
-    """Fast RMS in dB against the local typical level, and that typical level."""
-    fast = db(smooth(power, int(s.fast * FPS)))
-    typical = typical_level(fast, s.ref_window)
-    return fast - typical, typical
-
-
-def baseline(power, typical, seconds, s):
-    """Slow trailing RMS, in dB against the local typical level."""
-    c = np.concatenate(([0.0], np.cumsum(power, dtype=np.float64)))
-    end = np.maximum(np.arange(len(power)) - int(s.guard * FPS), 1)
-    start = np.maximum(end - int(seconds * FPS), 0)
-    return db((c[end] - c[start]) / (end - start)) - typical
-
-
-def find_drops(power, s, log=None):
-    """A drop is a fast RMS spike above a baseline low enough to mean a breakdown.
-
-    Bass and sub-bass must both spike, then the bass must last and must have gained on
-    the rest of the sound. Each search uses a shorter baseline, so it finds shorter
-    breakdowns. Returns the drops, and the fast and slowest bass curves. If log is a
-    list, every rejected candidate is added to it with the reason.
-    """
-    bass, sub, rest = power
-    fast, typical = fast_level(bass, s)
-    sub_fast, sub_typical = fast_level(sub, s)
-    balance = db(smooth(bass, int(s.fast * FPS))) - db(smooth(rest, int(s.fast * FPS)))
-    last_n, half = int(s.sustain * FPS), FPS // 2
-    kept, first_slow = [], None
-    for name, seconds, low, delta in s.searches:
-        slow = baseline(bass, typical, seconds, s)
-        sub_slow = baseline(sub, sub_typical, seconds, s)
-        first_slow = slow if first_slow is None else first_slow
-        # Sub-bass confirms: it must spike too, within half a second, but only has to leave
-        # the breakdown zone, because many tracks carry their weight above 60 Hz.
-        sub_hit = (sub_slow <= low) & (sub_fast >= s.sub_high) & (sub_fast - sub_slow >= delta)
-        hit = ((slow <= low) & (fast >= s.high) & (fast - slow >= delta)
-               & (smooth(sub_hit, FPS + 1) > 1e-6))
-        slow_n = int((seconds + s.guard) * FPS)
-        found = []
-        def reject(why):
-            if log is not None:
-                log.append((i / FPS, name, why))
-
-        for i in np.flatnonzero(hit[1:] & ~hit[:-1]) + 1:
-            if i < max(slow_n, FPS) or i + last_n > len(fast):
-                reject("too near the start or end")
-                continue
-            # The baseline lags behind a slow fade-in, which then looks like a spike. So
-            # the half-second peaks must also jump within about a second.
-            if (jump := fast[i:i + half].max() - fast[i - 2 * half:i - half].max()) < s.jump:
-                reject(f"peaks jump only {jump:.0f} dB (need {s.jump:.0f})")
-                continue
-            after = slice(i, i + last_n)
-            lasting = float(np.mean(fast[after] >= s.high))
-            gained = np.median(balance[after]) - np.median(balance[i - slow_n:i])
-            if lasting < s.sustain_share:
-                reject(f"bass lasts {lasting:.0%} (need {s.sustain_share:.0%})")
-                continue
-            if gained < s.balance:
-                reject(f"gains {gained:.0f} dB on the rest of the sound (need {s.balance:.0f})")
-                continue
-            rise = float(fast[i:i + FPS].max() - slow[i])
-            sub_rise = float(sub_fast[i:i + FPS].max() - sub_slow[i])
-            # Strength of the weaker spike: 6 dB scores 0, and 18 dB or more scores 1.
-            strength = float(np.clip((min(rise, sub_rise) - 6) / 12, 0, 1)) * lasting
-            found.append({"seconds": first_hit(bass, i, s) / FPS, "breakdown": name,
-                          "strength": round(strength, 2),
-                          "rise": round(rise, 1), "sub_rise": round(sub_rise, 1)})
-        # Strongest first, and never in place of a drop from a surer search.
-        for d in sorted(found, key=lambda d: -d["strength"]):
-            if all(abs(d["seconds"] - k["seconds"]) >= s.min_gap for k in kept):
-                kept.append(d)
-            elif log is not None:
-                log.append((d["seconds"], d["breakdown"], f"within {s.min_gap:g} s of a stronger drop"))
-    return sorted(kept, key=lambda d: d["seconds"]), (fast, first_slow)
+HERE = Path(__file__).resolve().parent
+EVALUATION = HERE / "evaluation"
 
 
 def clock(t):
@@ -235,7 +48,7 @@ def merge(drops, earlier):
     old = [seconds_of(r["time"]) for r in earlier]
     for d in drops:
         if all(abs(d["seconds"] - t) > 2 for t in old):
-            sure = d["breakdown"] == "long" and not earlier
+            sure = d.get("sure") and not earlier
             rows.append({"time": clock(d["seconds"]), "accept": "yes" if sure else "", "hold": ""})
     for r in rows:
         near = min(drops, key=lambda d: abs(d["seconds"] - seconds_of(r["time"])), default=None)
@@ -243,6 +56,22 @@ def merge(drops, earlier):
         r["breakdown"] = near["breakdown"] if same else "none"
         r["rise"], r["sub_rise"] = (near["rise"], near["sub_rise"]) if same else (None, None)
     return sorted(rows, key=lambda r: seconds_of(r["time"]))
+
+
+def retime(rows, meta, info):
+    """Move earlier rows if the same audio is now placed differently on the video's timeline.
+
+    Phase 1 placed track 1 without the edit-list correction (timing_shift 0), so its rows
+    are moved by the correction. Rows made from a different audio choice are left alone.
+    """
+    saved = json.loads(meta.read_text()).get("audio") if meta.exists() else None
+    saved = saved or {"spec": "1", "timing_shift": 0.0}
+    delta = info["timing_shift"] - saved.get("timing_shift", 0.0)
+    if saved.get("spec") != info["spec"] or abs(delta) < 0.0005:
+        return rows
+    print(f"Moved the {len(rows)} earlier rows by {delta * 1000:+.1f} ms: this audio is now placed "
+          "more exactly on the video's timeline", file=sys.stderr)
+    return [{**r, "time": clock(max(seconds_of(r["time"]) + delta, 0))} for r in rows]
 
 
 FIELDS = ["time", "breakdown", "accept", "hold"]
@@ -267,27 +96,60 @@ def write_rows(table, rows):
     part.replace(table)  # all or nothing, so a crash can't leave half a file
 
 
-def write_page(path, source, audio, rows, curves, s):
-    step = FPS // 10
-    n = len(curves[0]) // step * step
-    curve, slow = (np.clip(c[:n].reshape(-1, step).mean(1), -40, 10).round().astype(int).tolist()
-                   for c in curves)
-    data = {"curve": curve, "slow": slow, "low": s.searches[0][2], "high": s.high,
-            "drops": [{"seconds": seconds_of(r["time"]), **{k: r[k] for k in
+def write_page(path, source, wav, rows, display, label):
+    step = max(display["fps"] // 10, 1)
+    curves = []
+    for c in (display["curve"], display["slow"]):
+        n = len(c) // step * step
+        curves.append(np.clip(c[:n].reshape(-1, step).mean(1), -40, 10).round().astype(int).tolist())
+    data = {"curve": curves[0], "slow": curves[1], "low": display["low"], "high": display["high"],
+            "drops": [{"seconds": seconds_of(r["time"]), **{k: r.get(k) for k in
                        ("time", "breakdown", "accept", "hold", "rise", "sub_rise")}} for r in rows]}
-    page = (Path(__file__).parent / "review_template.html").read_text()
+    page = (HERE / "review_template.html").read_text()
     page = (page.replace("__NAME__", html.escape(source.name))
+            .replace("__SOURCE__", html.escape(label))
             .replace("__TABLE__", html.escape(str(path.with_name("drops.csv").resolve())))
-            .replace("__COMMAND__", html.escape(review_command(source)))
-            .replace("__AUDIO__", html.escape(audio.as_uri()))
+            .replace("__COMMAND__", html.escape(review_command(source, path.parent)))
+            .replace("__AUDIO__", html.escape(wav.as_uri()))
             .replace("__DATA__", json.dumps(data, separators=(",", ":")).replace("<", "\\u003c")))
     path.write_text(page)
 
 
-def review_command(source):
-    here = Path(__file__).resolve().parent
-    return shlex.join([str(here / ".venv/bin/python"), str(here / "drop_finder.py"),
-                       str(source), "--review"])
+def review_command(source, out):
+    cmd = [str(HERE / ".venv/bin/python"), str(HERE / "drop_finder.py"), str(source), "--review"]
+    if out.resolve() != (HERE / "output" / source.stem).resolve():
+        cmd += ["--out", str(out)]
+    return shlex.join(cmd)
+
+
+def add_to_evaluation(out, source, sets=None):
+    """Copy a reviewed drops.csv into the evaluation sets and list it. Returns a message."""
+    sets = sets or EVALUATION / "sets.json"
+    table, meta = out / "drops.csv", out / "settings.json"
+    if not table.exists() or not meta.exists():
+        raise FileNotFoundError("no results yet; run the detector first")
+    rows = read_rows(table)
+    if not any(r["accept"] in ("yes", "no") for r in rows):
+        raise ValueError("nothing in drops.csv has been reviewed yet")
+    saved = json.loads(meta.read_text())
+    name = out.name
+    dest = sets.parent / "sets" / f"{name}.csv"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(table, dest)
+    listed = json.loads(sets.read_text()) if sets.exists() else {}
+    home = str(Path.home())
+    entry = {"video": str(source).replace(home, "~", 1), "drops": f"sets/{dest.name}",
+             "audio": saved.get("audio", {}).get("spec", "1"), "kind": saved.get("kind", "room")}
+    if (sync := saved.get("audio", {}).get("sync")) and sync.get("mode") == "given offset":
+        entry["offset"] = sync["offset"]
+    if entry["audio"].startswith(home):
+        entry["audio"] = entry["audio"].replace(home, "~", 1)
+    was = name in listed
+    listed[name] = entry
+    sets.write_text(json.dumps(listed, indent=2) + "\n")
+    todo = sum(not r["accept"] for r in rows)
+    return (f"{'Updated' if was else 'Added'} test set {name} ({sum(r['accept'] == 'yes' for r in rows)} real drops"
+            + (f"; {todo} rows not reviewed are ignored" if todo else "") + ")")
 
 
 def set_accept(table, time, accept, add=False):
@@ -304,7 +166,7 @@ def set_accept(table, time, accept, add=False):
     write_rows(table, rows)
 
 
-def serve(page, audio, table, port):
+def serve(page, wav, table, port, add=None):
     """Serve the review page and its audio, and save yes/no changes. This Mac only."""
     lock = threading.Lock()
 
@@ -321,9 +183,16 @@ def serve(page, audio, table, port):
         def do_POST(self):
             # Another website can't send JSON here without permission, which we never give.
             host = self.headers.get("Host", "").rsplit(":", 1)[0]
-            if (self.path != "/accept" or host not in ("localhost", "127.0.0.1")
+            if (self.path not in ("/accept", "/add-to-evaluation") or host not in ("localhost", "127.0.0.1")
                     or self.headers.get("Content-Type") != "application/json"):
                 return self.reply(403, "not allowed")
+            if self.path == "/add-to-evaluation":
+                self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                try:
+                    with lock:
+                        return self.reply(200, add())
+                except (OSError, ValueError) as e:
+                    return self.reply(500, str(e))
             try:
                 change = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
                 time, accept = change["time"], change["accept"]
@@ -348,7 +217,7 @@ def serve(page, audio, table, port):
                 except (OSError, KeyError, ValueError, AttributeError) as e:
                     return self.reply(500, f"drops.csv is missing or damaged ({e})")
             route = {"/": (page, "text/html; charset=utf-8"),
-                     "/audio.wav": (audio, "audio/wav")}.get(self.path)
+                     "/audio.wav": (wav, "audio/wav")}.get(self.path)
             if not route:
                 return self.send_error(404)
             path, kind = route
@@ -391,33 +260,76 @@ def serve(page, audio, table, port):
 
 def main():
     p = argparse.ArgumentParser(description="Find bass drops in a DJ set.")
-    p.add_argument("source", type=Path, help="video or audio file")
+    p.add_argument("source", type=Path, help="video (or audio file)")
     p.add_argument("-o", "--out", type=Path, help="output folder (default: output/<name>)")
+    p.add_argument("--audio", help="audio to analyze: N or N:CH for track N of the video, or FILE or FILE:CH "
+                   "for a separate file; CH is L, R, mix or a number (default: track 1, mixed)")
+    p.add_argument("--kind", choices=audio.KINDS, help="kind of sound: line (mixer), room (camera or mic) or "
+                   "mixed (default: line)")
+    p.add_argument("--offset", type=float, help="seconds into the video at which a separate audio file starts "
+                   "(replaces automatic sync; negative if it starts before the video)")
+    p.add_argument("--list-audio", action="store_true", help="list the audio tracks and channels, with samples")
     p.add_argument("--force", action="store_true", help="start again: discard the choices in an existing drops.csv")
     p.add_argument("--review", action="store_true",
                    help="review existing results in a browser and switch drops between yes and no")
+    p.add_argument("--add-to-evaluation", action="store_true",
+                   help="save the reviewed drops.csv as test data in evaluation/")
     p.add_argument("--port", type=int, default=8360, help="port for --review")
     p.add_argument("--settings", type=Path, help="JSON file of detector settings (see settings.json in any output folder)")
     a = p.parse_args()
     source = a.source.expanduser().resolve()
     if not source.is_file():
         p.error(f"no such file: {source}")
-    out = a.out or Path(__file__).resolve().parent / "output" / source.stem
+    out = (a.out or HERE / "output" / source.stem).expanduser().resolve()
     table = out / "drops.csv"
-    if a.review:
-        if not (out / "review.html").exists() or not table.exists():
-            p.error("no results yet; run without --review first")
-        return serve(out / "review.html", extract_audio(source), table, a.port)
-    earlier = read_rows(table) if table.exists() and not a.force else []
+    try:
+        if a.list_audio:
+            print(f"Audio in {source.name}:")
+            print("\n".join(audio.describe(source, out / "audio-samples")))
+            if a.audio and (c := audio.parse(a.audio, source)).separate:
+                print("Separate file:")
+                print("\n".join(audio.describe(c.file, out / "audio-samples", separate=True)))
+            return
+        if a.add_to_evaluation:
+            return print(add_to_evaluation(out, source))
+        if a.review:
+            if not (out / "review.html").exists() or not table.exists():
+                p.error("no results yet; run without --review first")
+            saved = json.loads((out / "settings.json").read_text()) if (out / "settings.json").exists() else {}
+            info = saved.get("audio", {})
+            offset = info.get("sync", {}).get("offset") if info.get("sync", {}).get("mode") == "given offset" else None
+            wav, _ = audio.prepare(audio.parse(info.get("spec"), source), source, offset)
+            return serve(out / "review.html", wav, table, a.port, lambda: add_to_evaluation(out, source))
 
-    s = Settings.load(a.settings) if a.settings else Settings()
-    audio = extract_audio(source)
-    drops, curves = find_drops(envelopes(audio), s)
+        choice = audio.parse(a.audio, source)
+        if a.offset is not None and not choice.separate:
+            p.error("--offset is only for a separate audio file")
+        kind = a.kind or audio.suggest_kind(choice)
+        wav, info = audio.prepare(choice, source, a.offset)
+    except audio.AudioError as e:
+        sys.exit(f"error: {e}")
+    print(f"Audio: {info['label']}, {kind}" + ("" if a.kind else " (default; set with --kind)"), file=sys.stderr)
+    if not a.audio and (n := len(audio.tracks(source))) > 1:
+        print(f"Note: the video has {n} audio tracks and track 1 was used. Choose another with "
+              f"--audio N (see --list-audio).", file=sys.stderr)
+    if sync := info.get("sync"):
+        if sync["mode"] == "given offset":
+            print(f"Sync: starts {sync['offset']:+.3f} s into the video (given)", file=sys.stderr)
+        else:
+            print(f"Sync: starts {sync['offset']:+.3f} s into the video, drift {sync['drift_ppm']:+.1f} ppm, "
+                  f"{sync['used']} of {sync['checkpoints']} checkpoints agree within {sync['worst_ms']:.1f} ms "
+                  f"({sync['mode']})", file=sys.stderr)
+    earlier = read_rows(table) if table.exists() and not a.force else []
+    if earlier:
+        earlier = retime(earlier, out / "settings.json", info)
+
+    module, s = detectors.load(kind, a.settings)
+    drops, display = module.detect(wav, s)
     out.mkdir(parents=True, exist_ok=True)
     rows = merge(drops, earlier)
     write_rows(table, rows)
-    s.save(out / "settings.json")
-    write_page(out / "review.html", source, audio, rows, curves, s)
+    detectors.save(out / "settings.json", module, s, kind, info)
+    write_page(out / "review.html", source, wav, rows, display, f"{info['label']} ({kind} audio)")
     count = {v: sum(r["accept"] == v for r in rows) for v in ("yes", "no", "")}
     print(f"{len(rows)} drops -> {out}\n{count['yes']} yes, {count['no']} no, {count['']} to review")
 

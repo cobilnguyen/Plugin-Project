@@ -14,7 +14,13 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+import audio  # noqa: E402
 import drop_finder as df  # noqa: E402
+from detectors import bass_rms as bd  # noqa: E402
+
+
+def analysis_audio(source):
+    return audio.prepare(audio.parse(None, source), source)[0]
 
 RATE, HOP, SIZE = 24000, 240, 1024  # 10 ms hop, 43 ms window
 EDGES = [30, 150, 500, 2000, 4000, 6500, 10000]
@@ -23,7 +29,7 @@ GAPS = (0.24, 0.48)  # half-beat and beat at 125 bpm
 
 
 def extract(source):
-    base = df.extract_audio(source)
+    base = analysis_audio(source)
     out = base.with_name(base.stem + "-24k.wav")
     if not out.exists():
         part = out.with_suffix(".part")
@@ -79,7 +85,7 @@ def scores(power, flux):
         return 10 * np.log10((c[hi] - c[lo]) / np.maximum(hi - lo, 1) + 1e-6)
 
     depth = np.full(n, -99.0)
-    typical = np.interp(i, i[::FPS], df.typical_level(db, 300)[::FPS])
+    typical = np.interp(i, i[::FPS], bd.typical_level(db, 300)[::FPS])
     for gap in GAPS:
         g = int(gap * FPS)
         before = mean_db(g + 4 * FPS + 5, g + 5)
@@ -144,10 +150,10 @@ def main():
         h, m, s = map(int, line.split(":"))
         marked.append(h * 3600 + m * 60 + s)
     marked = np.array(marked)
-    drops, (fast, _) = df.find_drops(
-        df.envelopes(df.extract_audio(source)),
+    drops, (fast, _) = bd.find_drops(
+        bd.envelopes(analysis_audio(source)),
         # The detector as it was for this experiment: long breakdowns only.
-        df.Settings(searches=df.Settings().searches[:1], min_gap=20))
+        bd.Settings(searches=bd.Settings().searches[:1], min_gap=20))
     rms = np.array([d["seconds"] for d in drops])
     sure = np.array([d["seconds"] for d in drops if d["strength"] >= .5])
     depth, spikes = scores(*stft(*wav_reader(extract(source))))
@@ -174,7 +180,7 @@ def main():
             print(f"  {df.clock(m)[:8]}  {e[np.abs(e - t).argmin()] - t:+.2f}")
     print("\ndepth | flux with a bass cut: marked, events, by chance | RMS OR that | added to RMS")
     for minimum in (6, 8, 10, 12, 15):
-        e = with_bass(events(depth, spikes, minimum), fast, df.Settings())
+        e = with_bass(events(depth, spikes, minimum), fast, bd.Settings())
         extra = [t for t in e if not near(rms, t, 20)]
         print(f"{minimum:3} dB | {count(e)}/9 {len(e):3} {len(marked) * len(e) * 4 / length:4.1f} | "
               f"{count(list(rms) + extra)}/9 of {len(rms) + len(extra)} | "

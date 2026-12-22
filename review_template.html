@@ -16,11 +16,11 @@ button{font:inherit;color:var(--drop);background:none;border:0;padding:0;cursor:
 #bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:8px 0}#bar>button{color:var(--fg)}#now{font-weight:600;font-variant-numeric:tabular-nums}
 tr.on td{background:light-dark(#f3ece9,#2b2320)}
 </style>
-<header><h1>__NAME__</h1><audio id="audio" controls preload="metadata"></audio>
+<header><h1>__NAME__</h1><p>Audio analyzed: __SOURCE__</p><audio id="audio" controls preload="metadata"></audio>
 <p id="error" hidden>The audio can't play here. In a terminal, run <code>__COMMAND__</code> and open the address it prints.</p>
 <p id="unsaved" role="alert" hidden></p>
 <div id="bar"><button id="prev">Previous</button><span id="now"></span><span id="nowpick"></span><button id="next">Next</button>
-<button id="nextnew">Next to review</button><button id="replay">Replay</button><button id="add">Add a drop here</button><span id="count"></span>
+<button id="nextnew">Next to review</button><button id="replay">Replay</button><button id="add">Add a drop here</button><span id="count"></span><button id="test" hidden>Save as test data</button>
 <span id="file" hidden><button id="save">Download drops.csv</button> &nbsp;<button id="copy">Copy as CSV</button></span></div>
 <canvas id="zoom"></canvas></header>
 <p>Keys: <b>Y</b> yes, <b>N</b> no, <b>↓</b> next, <b>↑</b> previous, <b>U</b> next to review, <b>P</b> replay, <b>A</b> add a drop at the playhead. <span id="how"></span></p>
@@ -114,7 +114,10 @@ $('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);$('nextnew').onclic
 onkeydown=e=>{if(e.metaKey||e.ctrlKey||e.altKey||e.target===audio)return;
   const act={y:()=>choose(current,'yes'),n:()=>choose(current,'no'),ArrowDown:()=>step(1),ArrowUp:()=>step(-1),p:()=>select(current,true),u:nextNew,a:addHere}[e.key.length===1?e.key.toLowerCase():e.key];
   if(act){e.preventDefault();act()}};
-$('file').hidden=served;
+$('file').hidden=served;$('test').hidden=!served;
+$('test').onclick=()=>{queue=queue.then(async()=>{  // after any choices still being saved
+  try{const r=await fetch('add-to-evaluation',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+    const m=await r.text();if(!r.ok)throw Error(m);warn(m)}catch(e){warn(`Not saved as test data: ${e.message}`)}})};
 $('how').textContent=served?'Each change is saved to drops.csv right away.'
   :'Your choices are kept in this browser only. When you finish, download drops.csv and replace __TABLE__ with it. Hold values you typed into that file since this page was made are not included.';
 async function load(){

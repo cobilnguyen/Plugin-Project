@@ -14,7 +14,8 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from drop_finder import RATE, Settings, envelopes, find_drops  # noqa: E402
+from audio import RATE  # noqa: E402
+from detectors.bass_rms import Settings, envelopes, find_drops  # noqa: E402
 
 LENGTH, DROP = 300, 200.123
 hours = float(sys.argv[1]) if len(sys.argv) > 1 else 1
