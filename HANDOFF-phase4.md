@@ -65,7 +65,7 @@ The kernel and Metal tests depend on KartaVR and swiftc, which a fresh Mac won't
 
 1. **Installer form:** a shell script, a Python script, or a `.pkg`. It also has to get Python and numpy onto a fresh Mac: Homebrew Python, python.org, or Xcode Command Line Tools' `python3`, each with a venv.
 2. **Where the tool lives** on the user's Mac: a cloned repo or a fixed folder. That decides how `make_drops.py` and `drop_finder.py` are run.
-3. **Licence and credits:** SPEC section 11 decided LGPL 3.0, crediting Stefan Sietzen, David Kohen and Andrew Hazelden if their Reframe360 code is used. Our kernel was written from scratch, follows KartaVR's conventions, and is checked against KartaVR. Ask whether the credit stays as an acknowledgement, and confirm the licence. There is no LICENSE file yet. The Fuse header already says LGPL 3.0.
+3. *(Decided 2026-12-22, not for asking:)* the licence is LGPL 3.0. Include the GPL 3.0 and LGPL 3.0 texts. Credit Stefan Sietzen, David Kohen and Andrew Hazelden (KartaVR's Reframe360) as an acknowledgement: no code of theirs is used, and our kernel is checked against theirs. Neither the LICENSE file nor the credits exist yet; the Fuse header already says LGPL 3.0.
 4. **Uninstall:** whether to provide one.
 5. **Platforms:** SPEC open question 2 is still undecided: Windows after version 1? Assume macOS only unless told otherwise.
 6. **The fresh-Mac test:** which machine or user account the owner will use for the checkpoint.

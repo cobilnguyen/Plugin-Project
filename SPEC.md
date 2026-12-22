@@ -394,7 +394,7 @@ Not scheduled. Revisit once phases 0 to 4 are done. Nothing here is decided.
 - Final videos are both horizontal (YouTube) and vertical (Instagram), from one set of keyframes.
 - The review screen is part of the plugin: every set is reviewed there before keyframes are made.
 - The drop detector stays replaceable and is improved over time from reviewed sets, measured with `evaluation/evaluate.py`.
-- The plugin will be shared for free, not sold. Licence: LGPL 3.0, crediting Stefan Sietzen, David Kohen and Andrew Hazelden if their Reframe360 code is used.
+- The plugin will be shared for free, not sold. Licence: LGPL 3.0. Confirmed by the owner on 2026-12-22: no Reframe360 code is used (our kernel was written from scratch and checked against KartaVR's), but Stefan Sietzen, David Kohen and Andrew Hazelden are credited as an acknowledgement.
 
 **Open**
 
