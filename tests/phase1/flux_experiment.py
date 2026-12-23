@@ -14,9 +14,9 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Program"))
-import audio  # noqa: E402
-import drop_finder as df  # noqa: E402
-from detectors import bass_rms as bd  # noqa: E402
+from finder import audio  # noqa: E402
+from finder.detectors import bass_rms as bd  # noqa: E402
+from finder.drops_csv import clock  # noqa: E402
 
 
 def analysis_audio(source):
@@ -177,16 +177,16 @@ def main():
     for m in marked:
         t = rms[np.abs(rms - m).argmin()] if near(rms, m) else m
         if near(e, m):
-            print(f"  {df.clock(m)[:8]}  {e[np.abs(e - t).argmin()] - t:+.2f}")
+            print(f"  {clock(m)[:8]}  {e[np.abs(e - t).argmin()] - t:+.2f}")
     print("\ndepth | flux with a bass cut: marked, events, by chance | RMS OR that | added to RMS")
     for minimum in (6, 8, 10, 12, 15):
         e = with_bass(events(depth, spikes, minimum), fast, bd.Settings())
         extra = [t for t in e if not near(rms, t, 20)]
         print(f"{minimum:3} dB | {count(e)}/9 {len(e):3} {len(marked) * len(e) * 4 / length:4.1f} | "
               f"{count(list(rms) + extra)}/9 of {len(rms) + len(extra)} | "
-              + " ".join(df.clock(t)[:8] for t in extra))
+              + " ".join(clock(t)[:8] for t in extra))
         weak = [d for d in drops if d["strength"] < .5 and near(e, d["seconds"])]
-        print("       weak RMS drops it backs up:", " ".join(df.clock(d["seconds"])[:8] for d in weak) or "none")
+        print("       weak RMS drops it backs up:", " ".join(clock(d["seconds"])[:8] for d in weak) or "none")
 
     def at(t, r=.5):
         w = slice(int((t - r) * FPS), int((t + r) * FPS))
@@ -195,7 +195,7 @@ def main():
     for m in marked:
         t = rms[np.abs(rms - m).argmin()] if near(rms, m) else m
         d, k = at(t, .5 if near(rms, m) else 1.5)
-        print(f"  {df.clock(m)[:8]}  {d:5.1f} dB  {k}{'' if near(rms, m) else '  (missed by RMS)'}")
+        print(f"  {clock(m)[:8]}  {d:5.1f} dB  {k}{'' if near(rms, m) else '  (missed by RMS)'}")
     others = [t for t in rms if not near(marked, t)]
     random = np.random.default_rng(3).uniform(10, length - 10, 2000)
     for name, group in (("marked, found by RMS", [t for t in rms if near(marked, t)]),

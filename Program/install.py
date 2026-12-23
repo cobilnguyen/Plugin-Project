@@ -60,7 +60,7 @@ def install_python():
         # PyAV on a Mac: how the Windows set-up is tested here (tests/phase4/test_install.py)
         if run([py, "-m", "pip", "install", "--quiet", "av>=14"]).returncode:
             fail("pip couldn't install av (needs Python 3.12 or later)")
-    check = ("import numpy, audio\n"
+    check = ("import numpy\nfrom finder import audio\n"
              "d = audio.decoder()\n"
              "audio._av() if d == 'pyav' else None\n"
              "print('numpy', numpy.__version__, '| audio decoder:', d)")
@@ -113,7 +113,17 @@ def main():
     p.add_argument("--yes", action="store_true", help="with --uninstall: don't ask")
     p.add_argument("--no-resolve", action="store_true", help="only set up Python; leave Resolve alone")
     p.add_argument("--resolve-dir", type=Path, help="Resolve's Fusion folder, if not the usual one")
+    p.add_argument("--clear-cache", action="store_true",
+                   help="delete the cached audio, except the test sets' (results are kept)")
+    p.add_argument("--all", action="store_true", help="with --clear-cache: the test sets' audio too")
     a = p.parse_args()
+    if a.clear_cache:
+        from finder import cache
+        freed = cache.clear(everything=a.all)
+        print(f"Cleared {cache.gb(freed)} of cached audio from {paths.CACHE}"
+              + ("." if a.all else "; the test sets' audio is kept (add --all to clear it too).")
+              + " Results are kept. A set reads its audio again the next time it's opened.")
+        return
 
     if not (paths.MAC or paths.WINDOWS):
         fail("only macOS and Windows are supported.")

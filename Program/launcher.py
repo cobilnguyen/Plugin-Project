@@ -58,8 +58,8 @@ def remember(video):
 
 
 def find(video, browser=True):
-    import audio
     import drop_finder as df
+    from finder import audio, cache, review_server
     video = video or ask_video("Choose the 360 video of the set")
     remember(video)
     out = paths.RESULTS / video.stem
@@ -76,6 +76,8 @@ def find(video, browser=True):
             wav = result["wav"]
     except audio.AudioError as e:
         sys.exit(f"\nProblem: {e}")
+    if note := cache.cleaned_note(cache.clean(cache.keys_for(video, out))):
+        say(note)
 
     def opened(url):
         say("\nThe review page is opening in your browser. If it doesn't, open this address: " + url)
@@ -88,9 +90,9 @@ def find(video, browser=True):
     args = (out / "review.html", wav, out / "drops.csv")
     kw = dict(add=lambda: df.add_to_evaluation(out, video), choices=df.AudioChoices(video, out), ready=opened)
     try:
-        df.serve(*args, 8360, **kw)
+        review_server.serve(*args, 8360, **kw)
     except OSError:  # 8360 taken, e.g. another review page still open
-        df.serve(*args, 0, **kw)
+        review_server.serve(*args, 0, **kw)
 
 
 def make(given):

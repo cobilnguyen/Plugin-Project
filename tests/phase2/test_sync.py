@@ -18,7 +18,7 @@ import numpy as np
 
 from tools import BUILD, audio
 
-import sync  # noqa: E402  (tools puts the project on the path)
+from finder import sync  # noqa: E402  (tools puts the project on the path)
 
 R = audio.RATE
 TOL_MS = 1.0

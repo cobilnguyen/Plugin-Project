@@ -14,9 +14,9 @@ import json
 import sys
 from pathlib import Path
 
-import effect_setting
-import keyframes
 import paths
+from drops import effect_setting, keyframes
+from finder.drops_csv import read_effect, read_hold
 
 HERE = Path(__file__).resolve().parent
 FORMAT = "DropReframer drops 1"
@@ -58,15 +58,6 @@ def read_drops(table, default_hold):
             raise ValueError(f"drops.csv: view '{view}' at {r['time']} isn't one of A to H")
         drops.append((keyframes.seconds(r["time"]), hold if hold is not None else default_hold, view))
     return drops
-
-
-def saved_effect(out):
-    """Settings chosen on the review page (effect.json next to drops.csv), or {}."""
-    try:
-        saved = json.loads((out / "effect.json").read_text(encoding="utf-8"))
-        return saved if isinstance(saved, dict) else {}
-    except (OSError, ValueError):
-        return {}
 
 
 def visit_views(moves, view_of):
@@ -116,10 +107,7 @@ def main():
                  f"may be early. Run drop_finder.py on the video once: it keeps every review and "
                  f"moves the times to match the video. Then run make_drops.py again.")
 
-    hold = a.hold
-    if hold is None:
-        h = saved_effect(out).get("hold")
-        hold = h if isinstance(h, (int, float)) and not isinstance(h, bool) and 0 <= h <= 3600 else keyframes.DEFAULT_HOLD
+    hold = a.hold if a.hold is not None else read_hold(table)
     try:
         fps, offset, frames = keyframes.video_timing(source)
         clip_seconds = frames / fps
@@ -139,7 +127,7 @@ def main():
     if any(letters):
         values["VisitViews"] = ",".join(letters)
     # Views switched on: those ticked on the review page (effect.json) and any a drop uses
-    v = saved_effect(out).get("views_on", [])
+    v = read_effect(table).get("views_on", [])
     ticked = set(v) if isinstance(v, list) else set()
     switched_on = sorted((ticked | set(letters)) & set(effect_setting.LETTERS[2:]))
     for l in switched_on:

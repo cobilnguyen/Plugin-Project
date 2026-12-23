@@ -53,7 +53,8 @@ dialog label{display:block;margin:3px 0}dialog small{color:var(--dim)}#audiostat
 <header>
 <div class="top"><div><h1>__NAME__</h1>
 <p class="sub">Audio analyzed: <strong>__SOURCE__</strong> &nbsp;<button id="chaudio" class="btn small" hidden>Change audio</button></p>
-<p id="audiohint"></p></div><span id="count" class="chip"></span></div>
+<p id="audiohint"></p>
+<p id="savenote" class="note" hidden><strong>Your choices save automatically</strong> as you make them: there's nothing to confirm. When you've finished, close this page, press Control-C in its terminal window, then make the drops file with <span style="white-space:nowrap">3. Make Drops File</span>.</p></div><span id="count" class="chip"></span></div>
 <audio id="audio" controls preload="metadata"></audio>
 <p id="error" class="alert" hidden>The audio can't play here. In a terminal, run <code>__COMMAND__</code> and open the address it prints.</p>
 <p id="unsaved" class="alert" role="alert" hidden></p>
@@ -264,6 +265,7 @@ $('file').hidden=served;$('test').hidden=!served;
 $('test').onclick=()=>{queue=queue.then(async()=>{  // after any choices still being saved
   try{const r=await fetch('add-to-evaluation',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
     const m=await r.text();if(!r.ok)throw Error(m);warn(m)}catch(e){warn(`Not saved as test data: ${e.message}`)}})};
+$('savenote').hidden=!served;
 $('how').textContent=served?'Each change is saved to drops.csv right away.'
   :'Your choices are kept in this browser only. When you finish, download drops.csv and replace __TABLE__ with it. Hold and view values you typed into that file since this page was made are not included. Hold and Views on are kept only in this browser, so give the hold to make_drops.py with --hold.';
 // Change audio: the video's tracks, audio files next to it, or any file from the system's Open dialog.

@@ -14,7 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "Program"))
-import drop_finder  # noqa: E402
+from finder import drops_csv, review_server  # noqa: E402
 
 failed = 0
 
@@ -35,7 +35,7 @@ with tempfile.TemporaryDirectory() as tmp:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    threading.Thread(target=drop_finder.serve, args=(tmp / "review.html", tmp / "audio.wav", table, port),
+    threading.Thread(target=review_server.serve, args=(tmp / "review.html", tmp / "audio.wav", table, port),
                      daemon=True).start()
     base = f"http://127.0.0.1:{port}"
     for _ in range(50):
@@ -57,7 +57,7 @@ with tempfile.TemporaryDirectory() as tmp:
             return e.code, e.read().decode()
 
     def views_in_file():
-        return [r["view"] for r in drop_finder.read_rows(table)]
+        return [r["view"] for r in drops_csv.read_rows(table)]
 
     check("A and B start on", call("/views") == (200, '["A", "B"]'), call("/views"))
     check("a view that's off is refused", call("/view", {"time": "00:01:00.000", "view": "C"})[0] == 409)
@@ -76,7 +76,7 @@ with tempfile.TemporaryDirectory() as tmp:
     check("bad views body refused", call("/views", {"on": "C"})[0] == 400)
     check("other sites refused", call("/view", {"time": "00:01:00.000", "view": "A"}, host="evil.example")[0] == 403)
     check("yes/no still saved", call("/accept", {"time": "00:02:00.000", "accept": "no"}) == (200, "saved"))
-    rows = drop_finder.read_rows(table)
+    rows = drops_csv.read_rows(table)
     check("other columns kept", [(r["accept"], r["view"]) for r in rows] == [("yes", ""), ("no", "B")], rows)
     check("hold starts at the default", call("/hold") == (200, "15"), call("/hold"))
     check("hold saved", call("/hold", {"hold": 20.5}) == (200, "20.5"))

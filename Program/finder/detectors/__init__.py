@@ -19,9 +19,10 @@ import json
 from dataclasses import asdict
 from pathlib import Path
 
-from . import bass_rms
+from . import bass_phrase, bass_rms
 
-DETECTORS = {bass_rms.NAME: bass_rms}
+# bass_phrase is experimental: only find_drops_experimental.py asks for it.
+DETECTORS = {bass_rms.NAME: bass_rms, bass_phrase.NAME: bass_phrase}
 DEFAULT = bass_rms.NAME
 META = ("detector", "detector_version", "kind", "audio")  # recorded, not settings
 

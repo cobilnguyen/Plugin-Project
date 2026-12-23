@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass, fields
 
 import numpy as np
 
-from audio import RATE
+from finder.audio import RATE
 
 HOP = 120     # 10 ms
 FPS = RATE // HOP  # envelope frames per second

@@ -14,8 +14,11 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests"))
+import temp_cache  # noqa: E402  (a temporary folder, not the user's cache)
+
 TOOL_SRC = ROOT / "tests/phase3/tools/metal_compile.swift"
-CACHE = Path.home() / "Library/Caches/drop-finder"
+CACHE = Path(temp_cache.FOLDER)
 TOOL = CACHE / "metal_compile"
 KARTA = Path.home() / ("Library/Application Support/Blackmagic Design/DaVinci Resolve/Fusion/"
                        "Fuses/Kartaverse/KartaVR/Warp/kvrReframe360Ultra.fuse")

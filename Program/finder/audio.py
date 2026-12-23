@@ -25,6 +25,7 @@ from pathlib import Path
 import numpy as np
 
 import paths
+from finder import cache
 
 RATE = 12000
 CACHE = paths.CACHE
@@ -248,9 +249,7 @@ def timing_shift(path, track):
     return info.priming / info.rate - media + lead
 
 
-def _stat_key(path):
-    st = path.stat()
-    return f"{path.stem}-{st.st_size}-{st.st_mtime_ns}"
+_stat_key = cache.stat_key  # name, size and modification time: see finder/cache.py
 
 
 def extract(path, track):
@@ -433,7 +432,7 @@ def prepare(choice, video, offset=None):
     if not choice.separate:
         return mono, summary
 
-    import sync  # only separate files need it
+    from finder import sync  # only separate files need it
     if offset is not None:
         result = sync.constant(offset)
         frames = int(round(tracks(video)[0].seconds * RATE)) if _has_audio(video) else None

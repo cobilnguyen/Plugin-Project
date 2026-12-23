@@ -1,3 +1,14 @@
 {
-  "HeTheySet": {"video": "~/Desktop/HeTheySet.mp4", "drops": "sets/HeTheySet.csv", "audio": "1", "kind": "line"}
+  "HeTheySet": {
+    "video": "~/Desktop/HeTheySet.mp4",
+    "drops": "sets/HeTheySet.csv",
+    "audio": "1",
+    "kind": "line"
+  },
+  "NiionMitis": {
+    "video": "~/Desktop/NiiONMitis/NiionMitis.mp4",
+    "drops": "sets/NiionMitis.csv",
+    "audio": "1",
+    "kind": "line"
+  }
 }

@@ -13,8 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "Program"))
-import effect_setting  # noqa: E402
-import keyframes  # noqa: E402
+from drops import effect_setting, keyframes  # noqa: E402
 
 LUA = "/opt/homebrew/bin/lua"
 VIDEO = Path.home() / "Desktop/HeTheySet.mp4"
@@ -178,12 +177,12 @@ with tempfile.TemporaryDirectory() as tmp:
         print(f"skip end-to-end: {VIDEO} not found")
 
 # drop_finder keeps the view column when it rewrites drops.csv
-import drop_finder  # noqa: E402
+from finder import drops_csv  # noqa: E402
 with tempfile.TemporaryDirectory() as tmp:
     t = Path(tmp) / "drops.csv"
     t.write_text("time,breakdown,accept,hold,view\n00:01:00.000,long,yes,,c\n")
-    rows = drop_finder.read_rows(t)
-    drop_finder.write_rows(t, rows)
+    rows = drops_csv.read_rows(t)
+    drops_csv.write_rows(t, rows)
     check("drop_finder keeps view", t.read_text().splitlines() == ["time,breakdown,accept,hold,view",
                                                                     "00:01:00.000,long,yes,,C"], t.read_text())
 

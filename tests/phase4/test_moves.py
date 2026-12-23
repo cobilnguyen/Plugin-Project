@@ -20,6 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "Program"))
 import drop_finder as df  # noqa: E402
+from finder import drops_csv, review_server  # noqa: E402
 
 failures = []
 
@@ -40,7 +41,7 @@ with tempfile.TemporaryDirectory() as tmp:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    threading.Thread(target=df.serve, args=(tmp / "review.html", tmp / "audio.wav", table, port), daemon=True).start()
+    threading.Thread(target=review_server.serve, args=(tmp / "review.html", tmp / "audio.wav", table, port), daemon=True).start()
     time.sleep(0.3)
 
     def call(path, body):
@@ -53,21 +54,21 @@ with tempfile.TemporaryDirectory() as tmp:
             return e.code, e.read().decode()
 
     st, _ = call("/accept", {"time": "00:03:30.000", "accept": "move", "add": True})
-    rows = {r["time"]: r for r in df.read_rows(table)}
+    rows = {r["time"]: r for r in drops_csv.read_rows(table)}
     check(st == 200 and rows.get("00:03:30.000", {}).get("accept") == "move"
           and rows["00:03:30.000"]["breakdown"] == "move", f"move added: {rows.get('00:03:30.000')}")
     call("/views", {"on": ["A", "B", "C"]})
     st, _ = call("/view", {"time": "00:03:30.000", "view": "C"})
-    check(st == 200 and df.read_rows(table)[-1]["view"] == "C", "a move can have its own view")
+    check(st == 200 and drops_csv.read_rows(table)[-1]["view"] == "C", "a move can have its own view")
     st, body = call("/accept", {"time": "00:03:30.000", "accept": "yes"})
     check(st == 409, f"a move can't become a drop: {st} {body}")
     st, body = call("/accept", {"time": "00:01:22.153", "accept": "move"})
     check(st == 409, f"a drop can't become a move: {st} {body}")
     st, body = call("/remove", {"time": "00:01:22.153"})
-    check(st == 404 and len(df.read_rows(table)) == 3, "a drop can't be removed")
+    check(st == 404 and len(drops_csv.read_rows(table)) == 3, "a drop can't be removed")
 
     # Re-analysis: the move stays a move, and a detected drop 0.5 s after it still appears.
-    earlier = df.read_rows(table)
+    earlier = drops_csv.read_rows(table)
     found = [{"seconds": 210.5, "breakdown": "long", "rise": 9, "sub_rise": 8, "sure": True},
              {"seconds": 82.153, "breakdown": "medium", "rise": 7, "sub_rise": 6}]
     merged = df.merge(found, earlier)
@@ -87,11 +88,11 @@ with tempfile.TemporaryDirectory() as tmp:
     check("00:03:30" in kf or "00:03:29" in kf, "keyframes include the move")
 
     # Evaluation ignores it: only yes and no rows are labelled.
-    labelled = [(df.seconds_of(r["time"]), r["accept"]) for r in df.read_rows(table) if r["accept"] in ("yes", "no")]
+    labelled = [(drops_csv.seconds_of(r["time"]), r["accept"]) for r in drops_csv.read_rows(table) if r["accept"] in ("yes", "no")]
     check(len(labelled) == 2, f"evaluation sees only the drops: {labelled}")
 
     st, _ = call("/remove", {"time": "00:03:30.000"})
-    check(st == 200 and all(r["accept"] != "move" for r in df.read_rows(table)), "move removed")
+    check(st == 200 and all(r["accept"] != "move" for r in drops_csv.read_rows(table)), "move removed")
     st, _ = call("/remove", {"time": "00:03:30.000"})
     check(st == 404, "removing it again says it isn't there")
 

@@ -26,8 +26,8 @@ sys.path.insert(0, str(ROOT / "Program"))
 sys.path.insert(0, str(ROOT / "tests/phase2"))
 from tools import tool  # noqa: E402
 
-import audio  # noqa: E402
 import drop_finder as df  # noqa: E402
+from finder import audio, drops_csv, review_server  # noqa: E402
 
 failures = []
 
@@ -75,15 +75,15 @@ def main():
         res = df.analyze(clip, out)
         check(any("Also found next to the video: mixer.wav" in n for n in res["notes"]),
               "command line mentions mixer.wav")
-        rows = df.read_rows(out / "drops.csv")
+        rows = drops_csv.read_rows(out / "drops.csv")
         first = rows[0]["time"]
-        df.set_accept(out / "drops.csv", first, "yes")
+        drops_csv.set_accept(out / "drops.csv", first, "yes")
         print(f"      video audio: {len(rows)} drops, marked {first} yes")
 
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]
-        threading.Thread(target=df.serve, args=(out / "review.html", res["wav"], out / "drops.csv", port,
+        threading.Thread(target=review_server.serve, args=(out / "review.html", res["wav"], out / "drops.csv", port,
                                                 None, df.AudioChoices(clip, out)), daemon=True).start()
         time.sleep(0.5)
 
@@ -99,8 +99,8 @@ def main():
         sync = saved["audio"].get("sync", {})
         check(saved["audio"]["spec"] == str(sep) and saved["kind"] == "room", f"settings: {saved['audio']['spec']}, {saved['kind']}")
         check(abs(sync.get("offset", 99) - 3.0) < 0.002, f"synced: starts {sync.get('offset')} s into the video (3.0 expected)")
-        rows = df.read_rows(out / "drops.csv")
-        kept = [r for r in rows if abs(df.seconds_of(r["time"]) - df.seconds_of(first)) < 0.05]
+        rows = drops_csv.read_rows(out / "drops.csv")
+        kept = [r for r in rows if abs(drops_csv.seconds_of(r["time"]) - drops_csv.seconds_of(first)) < 0.05]
         check(kept and kept[0]["accept"] == "yes", f"yes kept on {first}: {kept[:1]}")
         st, page = call(port, "/")
         check(b"mixer.wav" in page and b"room audio" in page, "page now says mixer.wav, room audio")

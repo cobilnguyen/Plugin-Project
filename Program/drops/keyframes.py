@@ -8,7 +8,7 @@ from collections import Counter
 from dataclasses import dataclass
 from fractions import Fraction
 
-import audio
+from finder import audio
 
 DEFAULT_HOLD = 15  # seconds on the drop view before returning home
 

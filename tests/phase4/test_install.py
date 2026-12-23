@@ -6,7 +6,7 @@ the copy, Resolve folder and audio cache are all in a temporary folder.
 Copies the files git would ship (tracked and new, not ignored; no HANDOFF-*.md), runs
 install.py with the given Python (default: Apple's /usr/bin/python3, as on a fresh Mac), then
 drop_finder.py, the review page and make_drops.py on the video (default ~/Desktop/HeTheySet.mp4,
-only read), then install.py --uninstall, checking each step.
+only read), then uninstalls with Mac/4. Uninstall, checking each step.
 """
 import argparse
 import os
@@ -111,6 +111,16 @@ def main():
         r = run(py, "Program/make_drops.py", video)
         check(r.returncode == 0 and (out / f"{video.stem}.drops").is_file(), "make_drops.py: " + (r.stdout.strip().splitlines() or ["?"])[0])
 
+        # The experimental Drop Finder ships too: it must run, warn, and leave the working results alone.
+        before = (out / "drops.csv").read_bytes()
+        r = run(py, "Program/find_drops_experimental.py", video)
+        exp = out / "experimental"
+        check(r.returncode == 0 and "EXPERIMENTAL" in r.stderr and (exp / "phrase.csv").is_file()
+              and "EXPERIMENTAL</strong>" in (exp / "review.html").read_text(encoding="utf-8")
+              and (out / "drops.csv").read_bytes() == before,
+              "find_drops_experimental.py: warns, writes experimental/, working drops.csv unchanged"
+              + ("" if r.returncode == 0 else ":\n" + r.stderr[-800:]))
+
         # The double-click steps, given the video so no Open dialog is needed.
         shutil.rmtree(out)
         page, said = served([py, "Program/launcher.py", "find", video, "--no-browser"], tool, env)
@@ -131,8 +141,10 @@ def main():
 
         keep = fusion / "Templates/Edit/Effects/DropReframer/Other.setting"
         keep.write_text("other effect")
-        r = run(a.python, "Program/install.py", "--uninstall", "--yes", "--resolve-dir", fusion)
-        check(r.returncode == 0, "install.py --uninstall")
+        # The double-click file, as a user runs it (answers y), but aimed at the test Fusion folder.
+        r = run("sh", "Mac/4. Uninstall.command", "--resolve-dir", fusion, input="y\n\n")
+        check(r.returncode == 0 and "Removed." in r.stdout, "Mac/4. Uninstall"
+              + ("" if "Removed." in r.stdout else ":\n" + r.stdout + r.stderr))
         check(not (fusion / "Fuses/DropReframer").exists(), "Fuse and its empty folder removed")
         check(keep.exists() and not (keep.parent / "DropReframer.setting").exists(), "effect removed, other effect kept")
         check(not (tool / ".venv").exists() and not (tmp / "cache").exists(), ".venv and cache removed")

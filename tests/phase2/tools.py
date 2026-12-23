@@ -6,8 +6,10 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests"))
+import temp_cache  # noqa: E402,F401  (before Program's modules: the tests get their own cache)
 sys.path.insert(0, str(ROOT / "Program"))
-import audio  # noqa: E402
+from finder import audio  # noqa: E402
 
 BUILD = audio.CACHE / "tests"
 

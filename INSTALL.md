@@ -38,13 +38,14 @@ Inside the folder:
 | **Results** | Your results, one folder per video. It appears the first time you use the tool. |
 | **Program** | The tool itself. You don't need to open it. |
 
-Open the folder for your computer. It has three files, numbered in the order you use them:
+Open the folder for your computer. It has four files, numbered in the order you use them:
 
 | File | What it does |
 |---|---|
 | **1. Install** | Sets everything up. Once, and again after an update. |
 | **2. Find Drops** | Finds the drops in a set and opens the review page. |
 | **3. Make Drops File** | Makes the file the Resolve effect reads. |
+| **4. Uninstall** | Removes the tool from your computer and Resolve. Only if you no longer want it. |
 
 ## 2. Install
 
@@ -115,21 +116,27 @@ The review page lists every drop it found. For each one, listen and decide if it
   default.
 - **View** chooses where the camera goes for a drop. B is the crowd.
 
-Everything is saved as you go. The page explains the rest of its controls.
+**Everything is saved the moment you make a choice.** There's no button to confirm or save the
+review. The page explains the rest of its controls.
 
-The **Change audio** button, at the top next to "Audio analyzed", is for when you'd rather use other audio than the video's own
-sound, for example the mixer recording. Choose it from the list, or click **Choose another
-file…**. Then say what kind of sound it is:
+When you've finished reviewing:
+
+1. Close the review page.
+2. Click the 2. Find Drops window, press **Control-C** to stop it, and press **Return** to close it.
+3. Go on to step 4.
+
+**Only if you want to use other audio.** The **Change audio** button, at the top next to
+"Audio analyzed", is for when you'd rather use other audio than the video's own sound, for
+example the mixer recording. You don't need it to finish a review. Choose the audio from the
+list, or click **Choose another file…**. Then say what kind of sound it is:
 
 - **Line:** recorded straight from the mixer
 - **Room:** the camera's or a microphone's sound
 - **Mixed:** both together
 
-Click **Analyze**, the orange button at the bottom right of that window. The drops are found
-again, and your choices are kept.
-
-When you've finished, close the review page. Then click the 2. Find Drops window, press
-**Control-C** to stop it, and press **Return** to close it.
+Click **Analyze**, the orange button at the bottom right of that window. It finds the drops
+again in the new audio. Your choices are kept, and any new drops it finds are added for you to
+review.
 
 ### Step 4: Make the drops file
 
@@ -210,11 +217,13 @@ there.
 
 ## Uninstalling
 
-Quit Resolve. Open a terminal in the tool's folder (see "Where to run commands" below), then run
-`python3 Program/install.py --uninstall` on a Mac or `py Program\install.py --uninstall` on
-Windows. It asks
-before removing the effect from Resolve and the tool's packages and cache. Your results in
-**Results** are kept. Then delete the folder if you don't need it.
+Quit Resolve, then double-click **4. Uninstall** in the **Mac** or **Windows** folder. It lists
+what it will remove (the effect in Resolve, and the tool's packages and cache) and asks first:
+type `y` and press Return. Your results in **Results** are kept. Then delete the folder if you
+don't need it.
+
+Terminal users can run `python3 Program/install.py --uninstall` on a Mac or
+`py Program\install.py --uninstall` on Windows instead.
 
 ---
 
@@ -246,8 +255,19 @@ Program):
 | `PY Program/drop_finder.py VIDEO --audio 2:L` | Analyze track 2, left channel. `--audio mixer.wav` analyzes a separate file, synced automatically (or give `--offset SECONDS`). `--kind room` or `--kind mixed` sets the kind of sound; line is the default. |
 | `PY Program/make_drops.py VIDEO` | Write `Results/<name>/<name>.drops`. `--hold SECONDS` overrides the page's hold. `--fps 30000/1001` sets the timeline frame rate if it differs from the video's. |
 | `PY Program/launcher.py find` and `PY Program/launcher.py make` | What the double-click files run. |
+| `python3 Program/install.py --clear-cache` (Mac), `py Program\install.py --clear-cache` (Windows) | Delete the cached audio now, except the test sets'. `--all` clears those too. Results are kept. |
 | `PY Program/drop_finder.py VIDEO --add-to-evaluation` | Save a reviewed set as test data. |
 | `PY Program/evaluation/evaluate.py [--explain]` | Measure the detector against the saved test sets. |
+
+**Experimental Drop Finder.** Warning: this is experimental and is being tweaked: its detector and
+results can change from one version to the next, so use **2. Find Drops** for real work. It's
+for trying improvements to the drop detector without touching the one that works.
+
+| Command | What it does |
+|---|---|
+| `PY Program/find_drops_experimental.py VIDEO` | Find drops with the experimental detector. Results go to `Results/<video name>/experimental/`, starting from a copy of your review, so your working results are never changed. It also writes `phrase.csv` with its measurements for every drop. |
+| `PY Program/find_drops_experimental.py VIDEO --review` | Review those results at `http://localhost:8361`. Save as test data isn't available here. |
+| `PY Program/find_drops_experimental.py --report` | Measure the experimental detector's beat, phrase and build-up measurements against the saved test sets. |
 
 ### Where things are
 
@@ -255,6 +275,8 @@ Program):
   `Templates/Edit/Effects/DropReframer/`. Both are inside Resolve's Fusion folder:
   - Mac: `~/Library/Application Support/Blackmagic Design/DaVinci Resolve/Fusion/`
   - Windows: `%APPDATA%\Blackmagic Design\DaVinci Resolve\Support\Fusion\`
-- Audio cache, a few hundred MB per set and safe to delete: `~/Library/Caches/drop-finder` on a
-  Mac, `%LOCALAPPDATA%\drop-finder\Cache` on Windows.
+- Audio cache, about 0.5 GB per 2-hour set and safe to delete: `~/Library/Caches/drop-finder` on
+  a Mac, `%LOCALAPPDATA%\drop-finder\Cache` on Windows. Find Drops keeps it in check by itself:
+  the test sets' audio is always kept, then your most recently used sets up to 5 GB, and older
+  sets' audio is removed (they read it again if reopened). Your results are never touched.
 - Audio is read with macOS's built-in `afconvert`, or with PyAV on Windows.

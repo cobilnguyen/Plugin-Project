@@ -13,7 +13,7 @@ extended past the ends along the first and last segments.
 """
 import numpy as np
 
-from audio import RATE, AudioError, Reader
+from finder.audio import RATE, AudioError, Reader
 
 VERSION = "1"
 FEAT_HZ = 100

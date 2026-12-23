@@ -15,4 +15,4 @@ tested.
 [INSTALL.md](INSTALL.md): you install and use it by double-clicking the numbered files in the
 **Mac** or **Windows** folder, without typing commands.
 
-Free software under the LGPL 3.0 ([LICENSE](LICENSE)). Credits are in [CREDITS.md](CREDITS.md).
+Free software under the LGPL 3.0 ([LICENSE](LICENSE)). Credits are in [Program/CREDITS.md](Program/CREDITS.md).

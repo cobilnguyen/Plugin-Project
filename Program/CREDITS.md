@@ -1,7 +1,8 @@
 # Credits
 
 360 Drop Reframer is free software, licensed under the GNU Lesser General Public License,
-version 3 (`LICENSE`), which adds to the GNU General Public License, version 3 (`COPYING`).
+version 3 (`LICENSE`, in the tool's main folder), which adds to the GNU General Public License,
+version 3 (`COPYING`, in this folder).
 
 Copyright (C) 2026 Cobi Nguyen
 

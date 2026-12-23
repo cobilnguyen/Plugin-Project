@@ -21,8 +21,7 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-import audio  # noqa: E402
-import detectors  # noqa: E402
+from finder import audio, detectors  # noqa: E402
 import drop_finder as df  # noqa: E402
 
 TOLERANCE = 2.0  # seconds; hand-marked times are about a reaction time late
