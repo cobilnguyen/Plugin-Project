@@ -5,14 +5,13 @@
     .venv/bin/python drop_finder.py set.mp4 --list-audio [--audio mixer.wav]
     .venv/bin/python drop_finder.py set.mp4 --audio 1:L --kind line
 
-See SPEC.md section 5. macOS only (afconvert, afinfo).
+See SPEC.md section 5. Reads audio with afconvert on macOS, PyAV elsewhere.
 """
 import argparse
 import csv
 import html
 import json
 import re
-import shlex
 import shutil
 import sys
 import threading
@@ -24,6 +23,7 @@ import numpy as np
 import audio
 import detectors
 import keyframes
+import paths
 
 HERE = Path(__file__).resolve().parent
 EVALUATION = HERE / "evaluation"
@@ -65,7 +65,7 @@ def retime(rows, meta, info):
     Phase 1 placed track 1 without the edit-list correction (timing_shift 0), so its rows
     are moved by the correction. Rows made from a different audio choice are left alone.
     """
-    saved = json.loads(meta.read_text()).get("audio") if meta.exists() else None
+    saved = json.loads(meta.read_text(encoding="utf-8")).get("audio") if meta.exists() else None
     saved = saved or {"spec": "1", "timing_shift": 0.0}
     delta = info["timing_shift"] - saved.get("timing_shift", 0.0)
     if saved.get("spec") != info["spec"] or abs(delta) < 0.0005:
@@ -91,7 +91,7 @@ def read_rows(table):
 
 def write_rows(table, rows):
     part = table.with_suffix(".part")
-    with open(part, "w", newline="") as f:
+    with open(part, "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, FIELDS, extrasaction="ignore", restval="")
         w.writeheader()
         w.writerows(sorted(rows, key=lambda r: seconds_of(r["time"])))
@@ -110,21 +110,21 @@ def write_page(path, source, wav, rows, display, label):
             "hold": read_hold(path.with_name("drops.csv")),
             "views_on": sorted({"A", "B"} | set(read_views(path.with_name("drops.csv")))
                                | {r.get("view") for r in rows if r.get("view") in VIEWS[1:]})}
-    page = (HERE / "review_template.html").read_text()
+    page = (HERE / "review_template.html").read_text(encoding="utf-8")
     page = (page.replace("__NAME__", html.escape(source.name))
             .replace("__SOURCE__", html.escape(label))
             .replace("__TABLE__", html.escape(str(path.with_name("drops.csv").resolve())))
             .replace("__COMMAND__", html.escape(review_command(source, path.parent)))
             .replace("__AUDIO__", html.escape(wav.as_uri()))
             .replace("__DATA__", json.dumps(data, separators=(",", ":")).replace("<", "\\u003c")))
-    path.write_text(page)
+    path.write_text(page, encoding="utf-8")
 
 
 def review_command(source, out):
-    cmd = [str(HERE / ".venv/bin/python"), str(HERE / "drop_finder.py"), str(source), "--review"]
+    cmd = [paths.venv_python(HERE), HERE / "drop_finder.py", source, "--review"]
     if out.resolve() != (HERE / "output" / source.stem).resolve():
         cmd += ["--out", str(out)]
-    return shlex.join(cmd)
+    return paths.command_line(cmd)
 
 
 def add_to_evaluation(out, source, sets=None):
@@ -136,12 +136,12 @@ def add_to_evaluation(out, source, sets=None):
     rows = read_rows(table)
     if not any(r["accept"] in ("yes", "no") for r in rows):
         raise ValueError("nothing in drops.csv has been reviewed yet")
-    saved = json.loads(meta.read_text())
+    saved = json.loads(meta.read_text(encoding="utf-8"))
     name = out.name
     dest = sets.parent / "sets" / f"{name}.csv"
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(table, dest)
-    listed = json.loads(sets.read_text()) if sets.exists() else {}
+    listed = json.loads(sets.read_text(encoding="utf-8")) if sets.exists() else {}
     home = str(Path.home())
     entry = {"video": str(source).replace(home, "~", 1), "drops": f"sets/{dest.name}",
              "audio": saved.get("audio", {}).get("spec", "1"), "kind": saved.get("kind", "room")}
@@ -151,7 +151,7 @@ def add_to_evaluation(out, source, sets=None):
         entry["audio"] = entry["audio"].replace(home, "~", 1)
     was = name in listed
     listed[name] = entry
-    sets.write_text(json.dumps(listed, indent=2) + "\n")
+    sets.write_text(json.dumps(listed, indent=2) + "\n", encoding="utf-8")
     todo = sum(not r["accept"] for r in rows)
     return (f"{'Updated' if was else 'Added'} test set {name} ({sum(r['accept'] == 'yes' for r in rows)} real drops"
             + (f"; {todo} rows not reviewed are ignored" if todo else "") + ")")
@@ -178,7 +178,7 @@ def read_effect(table):
     """Effect settings chosen on the review page (effect.json next to drops.csv): views_on and
     hold. Missing or damaged -> {}."""
     try:
-        saved = json.loads(table.with_name("effect.json").read_text())
+        saved = json.loads(table.with_name("effect.json").read_text(encoding="utf-8"))
         return saved if isinstance(saved, dict) else {}
     except (OSError, ValueError):
         return {}
@@ -187,7 +187,7 @@ def read_effect(table):
 def write_effect(table, **changes):
     saved = {**read_effect(table), **changes}
     part = table.with_name("effect.part")
-    part.write_text(json.dumps(saved, indent=1) + "\n")
+    part.write_text(json.dumps(saved, indent=1) + "\n", encoding="utf-8")
     part.replace(table.with_name("effect.json"))
 
 
@@ -242,9 +242,62 @@ def set_view(table, time, view):
     write_rows(table, rows)
 
 
-def serve(page, wav, table, port, add=None):
-    """Serve the review page and its audio, and save yes/no and view changes. This Mac only."""
+class AudioChoices:
+    """What the review page's Change audio offers: the video's tracks, audio files next to the
+    video, any file picked in the system's Open dialog, and the kind of sound."""
+
+    def __init__(self, source, out):
+        self.source, self.out = source, out
+
+    def _file(self, path):
+        tr = audio.tracks(path)
+        return {"path": str(path), "name": path.name, "channels": tr[0].channels}
+
+    def options(self):
+        saved = json.loads((self.out / "settings.json").read_text(encoding="utf-8"))
+        info = saved.get("audio", {})
+        current = audio.parse(info.get("spec"), self.source)
+        found = []
+        for f in nearby_audio(self.source):
+            try:
+                found.append(self._file(f))
+            except audio.AudioError:
+                pass  # not readable audio
+        if current.separate and str(current.file) not in [f["path"] for f in found]:
+            found.insert(0, self._file(current.file))
+        return {"current": {"file": str(current.file) if current.separate else None, "track": current.track,
+                            "channel": current.channel, "kind": saved.get("kind", "line"),
+                            "label": info.get("label", "")},
+                "video": {"name": self.source.name,
+                          "tracks": [t.channels for t in audio.tracks(self.source)]},
+                "found": found, "kinds": list(audio.KINDS)}
+
+    def choose(self):
+        path = paths.choose_file(f"Choose the audio for {self.source.name}", self.source.parent)
+        return self._file(path) if path else None
+
+    def switch(self, change):
+        """Analyze the chosen audio. change: {"file": path or None for the video, "track", "channel", "kind"}."""
+        ch, kind = str(change.get("channel", "mix")), change.get("kind")
+        if kind not in audio.KINDS or not re.fullmatch(r"mix|\d+", ch):
+            raise ValueError("bad request")
+        if change.get("file"):
+            path = Path(change["file"])
+            if not path.is_file():
+                raise ValueError(f"no such file: {path}")
+            spec = f"{path}:{ch}"
+        else:
+            spec = f"{int(change.get('track', 0)) + 1}:{ch}"
+        result = analyze(self.source, self.out, spec, kind)
+        print("\n".join(result["notes"] + [result["summary"]]), flush=True)
+        return result
+
+
+def serve(page, wav, table, port, add=None, choices=None, ready=None):
+    """Serve the review page and its audio, and save yes/no and view changes. ready(url) is
+    called once the page can be opened."""
     lock = threading.Lock()
+    served = {"wav": wav}
 
     class Handler(BaseHTTPRequestHandler):
         def reply(self, status, text, kind="text/plain"):
@@ -259,9 +312,29 @@ def serve(page, wav, table, port, add=None):
         def do_POST(self):
             # Another website can't send JSON here without permission, which we never give.
             host = self.headers.get("Host", "").rsplit(":", 1)[0]
-            if (self.path not in ("/accept", "/view", "/views", "/hold", "/add-to-evaluation") or host not in ("localhost", "127.0.0.1")
+            if (self.path not in ("/accept", "/view", "/views", "/hold", "/add-to-evaluation",
+                                  "/choose-audio", "/switch-audio") or host not in ("localhost", "127.0.0.1")
                     or self.headers.get("Content-Type") != "application/json"):
                 return self.reply(403, "not allowed")
+            if self.path in ("/choose-audio", "/switch-audio"):
+                body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                if not choices:
+                    return self.reply(404, "not available")
+                try:
+                    if self.path == "/choose-audio":
+                        return self.reply(200, json.dumps(choices.choose()), "application/json")
+                    change = json.loads(body)
+                    if not isinstance(change, dict):
+                        raise ValueError("bad request")
+                    with lock:
+                        result = choices.switch(change)
+                        served["wav"] = result["wav"]
+                    return self.reply(200, json.dumps({"notes": result["notes"], "summary": result["summary"]}),
+                                      "application/json")
+                except (ValueError, TypeError) as e:
+                    return self.reply(400, str(e))
+                except (audio.AudioError, OSError) as e:
+                    return self.reply(500, str(e))
             if self.path == "/add-to-evaluation":
                 self.rfile.read(int(self.headers.get("Content-Length", 0)))
                 try:
@@ -323,6 +396,13 @@ def serve(page, wav, table, port, add=None):
             self.reply(200, "saved")
 
         def do_GET(self):
+            if self.path == "/audio-choices":
+                if not choices:
+                    return self.reply(404, "not available")
+                try:
+                    return self.reply(200, json.dumps(choices.options()), "application/json")
+                except (audio.AudioError, OSError, ValueError) as e:
+                    return self.reply(500, str(e))
             if self.path == "/hold":
                 return self.reply(200, json.dumps(read_hold(table)), "application/json")
             if self.path == "/views":
@@ -336,7 +416,7 @@ def serve(page, wav, table, port, add=None):
                 except (OSError, KeyError, ValueError, AttributeError) as e:
                     return self.reply(500, f"drops.csv is missing or damaged ({e})")
             route = {"/": (page, "text/html; charset=utf-8"),
-                     "/audio.wav": (wav, "audio/wav")}.get(self.path)
+                     "/audio.wav": (served["wav"], "audio/wav")}.get(self.path.split("?")[0])
             if not route:
                 return self.send_error(404)
             path, kind = route
@@ -371,10 +451,67 @@ def serve(page, wav, table, port, add=None):
 
     with ThreadingHTTPServer(("127.0.0.1", port), Handler) as server:
         print(f"Review page: http://localhost:{server.server_port}  (Ctrl-C to stop)", flush=True)
+        if ready:
+            ready(f"http://localhost:{server.server_port}")
         try:
             server.serve_forever()
         except KeyboardInterrupt:
             pass
+
+
+AUDIO_FILES = {".wav", ".aif", ".aiff", ".mp3", ".m4a", ".aac", ".flac", ".caf", ".ogg", ".opus", ".wma"}
+
+
+def nearby_audio(source):
+    """Audio files in the video's folder, which may be a separate recording of the set."""
+    try:
+        return sorted((f for f in source.parent.iterdir()
+                       if f.suffix.lower() in AUDIO_FILES and f.is_file() and not f.name.startswith(".")),
+                      key=lambda f: f.name.lower())
+    except OSError:
+        return []
+
+
+def analyze(source, out, audio_spec=None, kind=None, offset=None, force=False, settings=None):
+    """Prepare the chosen audio, detect drops, merge with earlier choices and write drops.csv,
+    settings.json and review.html. Returns {"wav", "info", "kind", "notes", "summary"}.
+    Used by the command line and by the review page's Change audio."""
+    table = out / "drops.csv"
+    choice = audio.parse(audio_spec, source)
+    if offset is not None and not choice.separate:
+        raise audio.AudioError("an offset is only for a separate audio file")
+    kind_given = kind is not None
+    kind = kind or audio.suggest_kind(choice)
+    wav, info = audio.prepare(choice, source, offset)
+    notes = [f"Audio: {info['label']}, {kind}" + ("" if kind_given else " (default; set with --kind)")]
+    if not audio_spec and (n := len(audio.tracks(source))) > 1:
+        notes.append(f"Note: the video has {n} audio tracks and track 1 was used. Choose another with "
+                     "--audio N (see --list-audio), or Change audio on the review page.")
+    if not choice.separate and (found := nearby_audio(source)):
+        names = ", ".join(f.name for f in found[:3]) + (" ..." if len(found) > 3 else "")
+        notes.append(f"Also found next to the video: {names}. To analyze one of them instead, use "
+                     "Change audio on the review page, or --audio FILE.")
+    if sync := info.get("sync"):
+        if sync["mode"] == "given offset":
+            notes.append(f"Sync: starts {sync['offset']:+.3f} s into the video (given)")
+        else:
+            notes.append(f"Sync: starts {sync['offset']:+.3f} s into the video, drift {sync['drift_ppm']:+.1f} ppm, "
+                         f"{sync['used']} of {sync['checkpoints']} checkpoints agree within {sync['worst_ms']:.1f} ms "
+                         f"({sync['mode']})")
+    earlier = read_rows(table) if table.exists() and not force else []
+    if earlier:
+        earlier = retime(earlier, out / "settings.json", info)
+
+    module, s = detectors.load(kind, settings)
+    drops, display = module.detect(wav, s)
+    out.mkdir(parents=True, exist_ok=True)
+    rows = merge(drops, earlier)
+    write_rows(table, rows)
+    detectors.save(out / "settings.json", module, s, kind, info)
+    write_page(out / "review.html", source, wav, rows, display, f"{info['label']} ({kind} audio)")
+    count = {v: sum(r["accept"] == v for r in rows) for v in ("yes", "no", "")}
+    return {"wav": wav, "info": info, "kind": kind, "notes": notes,
+            "summary": f"{len(rows)} drops -> {out}\n{count['yes']} yes, {count['no']} no, {count['']} to review"}
 
 
 def main():
@@ -414,43 +551,18 @@ def main():
         if a.review:
             if not (out / "review.html").exists() or not table.exists():
                 p.error("no results yet; run without --review first")
-            saved = json.loads((out / "settings.json").read_text()) if (out / "settings.json").exists() else {}
+            saved = json.loads((out / "settings.json").read_text(encoding="utf-8")) if (out / "settings.json").exists() else {}
             info = saved.get("audio", {})
             offset = info.get("sync", {}).get("offset") if info.get("sync", {}).get("mode") == "given offset" else None
             wav, _ = audio.prepare(audio.parse(info.get("spec"), source), source, offset)
-            return serve(out / "review.html", wav, table, a.port, lambda: add_to_evaluation(out, source))
+            return serve(out / "review.html", wav, table, a.port, lambda: add_to_evaluation(out, source),
+                         AudioChoices(source, out))
 
-        choice = audio.parse(a.audio, source)
-        if a.offset is not None and not choice.separate:
-            p.error("--offset is only for a separate audio file")
-        kind = a.kind or audio.suggest_kind(choice)
-        wav, info = audio.prepare(choice, source, a.offset)
+        result = analyze(source, out, a.audio, a.kind, a.offset, a.force, a.settings)
     except audio.AudioError as e:
         sys.exit(f"error: {e}")
-    print(f"Audio: {info['label']}, {kind}" + ("" if a.kind else " (default; set with --kind)"), file=sys.stderr)
-    if not a.audio and (n := len(audio.tracks(source))) > 1:
-        print(f"Note: the video has {n} audio tracks and track 1 was used. Choose another with "
-              f"--audio N (see --list-audio).", file=sys.stderr)
-    if sync := info.get("sync"):
-        if sync["mode"] == "given offset":
-            print(f"Sync: starts {sync['offset']:+.3f} s into the video (given)", file=sys.stderr)
-        else:
-            print(f"Sync: starts {sync['offset']:+.3f} s into the video, drift {sync['drift_ppm']:+.1f} ppm, "
-                  f"{sync['used']} of {sync['checkpoints']} checkpoints agree within {sync['worst_ms']:.1f} ms "
-                  f"({sync['mode']})", file=sys.stderr)
-    earlier = read_rows(table) if table.exists() and not a.force else []
-    if earlier:
-        earlier = retime(earlier, out / "settings.json", info)
-
-    module, s = detectors.load(kind, a.settings)
-    drops, display = module.detect(wav, s)
-    out.mkdir(parents=True, exist_ok=True)
-    rows = merge(drops, earlier)
-    write_rows(table, rows)
-    detectors.save(out / "settings.json", module, s, kind, info)
-    write_page(out / "review.html", source, wav, rows, display, f"{info['label']} ({kind} audio)")
-    count = {v: sum(r["accept"] == v for r in rows) for v in ("yes", "no", "")}
-    print(f"{len(rows)} drops -> {out}\n{count['yes']} yes, {count['no']} no, {count['']} to review")
+    print("\n".join(result["notes"]), file=sys.stderr)
+    print(result["summary"])
 
 
 if __name__ == "__main__":

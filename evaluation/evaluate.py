@@ -53,7 +53,7 @@ def main():
     p.add_argument("--list", action="store_true", help="list false hits and new, unreviewed hits")
     a = p.parse_args()
     totals = {}  # kind -> {"labels", "real", "count": {label: {found, false, unknown}}}
-    for name, entry in json.loads(a.sets.read_text()).items():
+    for name, entry in json.loads(a.sets.read_text(encoding="utf-8")).items():
         video = Path(entry["video"]).expanduser()
         rows = df.read_rows(HERE / entry["drops"])
         if not video.exists():

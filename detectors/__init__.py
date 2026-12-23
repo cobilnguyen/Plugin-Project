@@ -28,7 +28,7 @@ META = ("detector", "detector_version", "kind", "audio")  # recorded, not settin
 
 def load(kind, path=None):
     """The detector and its settings for this kind of sound, with a settings file over them."""
-    data = json.loads(Path(path).read_text()) if path else {}
+    data = json.loads(Path(path).read_text(encoding="utf-8")) if path else {}
     name = data.get("detector", DEFAULT)
     if name not in DETECTORS:
         raise ValueError(f"unknown detector {name!r} in {path}; known: {', '.join(DETECTORS)}")
@@ -39,4 +39,4 @@ def load(kind, path=None):
 def save(path, module, settings, kind, audio):
     data = {"detector": module.NAME, "detector_version": module.VERSION, "kind": kind,
             "audio": audio, **asdict(settings)}
-    Path(path).write_text(json.dumps(data, indent=2) + "\n")
+    Path(path).write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")

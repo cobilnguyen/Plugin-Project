@@ -1,13 +1,20 @@
 """Choosing, reading and lining up the audio to analyze (SPEC.md section 5, "Choosing the audio").
 
 Everything after this module sees one thing: a 12 kHz mono 16-bit WAV on the video's own
-timeline, so sample n is heard at n / RATE seconds into the video. Reading uses macOS
-afconvert. afconvert ignores MP4/MOV edit lists, so the start of each track is corrected
-here from the edit list and the encoder priming.
+timeline, so sample n is heard at n / RATE seconds into the video.
+
+Two decoders (SPEC.md section 5, "Reading and timing"):
+- afconvert, built into macOS and the default there. It ignores MP4/MOV edit lists, so the
+  start of each track is corrected here from the edit list and the encoder priming.
+- PyAV (pip package `av`, FFmpeg's decoders), the default elsewhere. FFmpeg applies edit lists
+  and priming itself, and each frame carries its presentation time, so no correction is needed.
+Set DROP_FINDER_DECODER=pyav or afconvert to choose.
 """
 import hashlib
 import json
+import os
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -17,8 +24,10 @@ from pathlib import Path
 
 import numpy as np
 
+import paths
+
 RATE = 12000
-CACHE = Path.home() / "Library/Caches/drop-finder"
+CACHE = paths.CACHE
 VERSION = "2"  # change whenever the prepared audio would come out different
 KINDS = ("room", "line", "mixed")
 
@@ -84,11 +93,48 @@ class Track:
     channels: int
     rate: int
     seconds: float
-    priming: int  # samples afconvert drops from the start
+    priming: int  # samples afconvert drops from the start (0 with PyAV)
+
+
+def decoder():
+    """'afconvert' or 'pyav': DROP_FINDER_DECODER if set, else afconvert where it exists."""
+    name = os.environ.get("DROP_FINDER_DECODER", "").strip().lower()
+    if name not in ("", "afconvert", "pyav"):
+        raise AudioError(f"DROP_FINDER_DECODER={name}: use afconvert or pyav")
+    if name == "afconvert" and not shutil.which("afconvert"):
+        raise AudioError("afconvert is only on macOS; use DROP_FINDER_DECODER=pyav")
+    return name or ("afconvert" if shutil.which("afconvert") else "pyav")
+
+
+def _av():
+    try:
+        import av
+    except ImportError:
+        raise AudioError("reading audio needs PyAV: run install.py again, or "
+                         "<venv python> -m pip install av") from None
+    return av
+
+
+def _open_av(path):
+    av = _av()
+    try:
+        return av.open(str(path))
+    except av.error.FFmpegError as e:
+        raise AudioError(f"can't read {path.name}: {e}") from None
 
 
 def tracks(path):
-    """Audio tracks in a file, in afconvert's --read-track order."""
+    """Audio tracks in a file, in afconvert's --read-track order (file order, as PyAV lists them)."""
+    if decoder() == "pyav":
+        with _open_av(path) as c:
+            out = []
+            for s in c.streams.audio:
+                cc = s.codec_context
+                secs = float(s.duration * s.time_base) if s.duration else (c.duration or 0) / 1e6
+                out.append(Track(cc.channels, cc.sample_rate, secs, 0))
+        if not out:
+            raise AudioError(f"no audio found in {path.name}")
+        return out
     r = subprocess.run(["afinfo", str(path)], capture_output=True, text=True)
     out = []
     for part in r.stdout.split("----")[1:]:
@@ -193,7 +239,9 @@ def edit_starts(path):
 
 
 def timing_shift(path, track):
-    """Seconds to add to afconvert's times to get the file's own (presentation) times."""
+    """Seconds to add to the decoder's times to get the file's own (presentation) times."""
+    if decoder() == "pyav":
+        return 0.0  # frames are placed by their presentation times in _extract_av
     info = tracks(path)[track]
     edits = edit_starts(path)
     lead, media = edits[track] if track < len(edits) else (0.0, 0.0)
@@ -207,26 +255,111 @@ def _stat_key(path):
 
 def extract(path, track):
     """All channels of one track at 12 kHz, extracted once and kept in the cache."""
-    out = CACHE / f"{_stat_key(path)}-t{track}.wav"
+    pyav = decoder() == "pyav"
+    out = CACHE / f"{_stat_key(path)}-t{track}{'-pyav' if pyav else ''}.wav"
     if not out.exists():
         CACHE.mkdir(parents=True, exist_ok=True)
         part = out.with_suffix(".part")
         print(f"Extracting audio from {path.name} (track {track + 1})...", file=sys.stderr)
-        subprocess.run(["afconvert", str(path), str(part), "--read-track", str(track),
-                        "-f", "WAVE", "-d", f"LEI16@{RATE}"], check=True)
-        part.rename(out)
+        if pyav:
+            _extract_av(path, track, part)
+        else:
+            subprocess.run(["afconvert", str(path), str(part), "--read-track", str(track),
+                            "-f", "WAVE", "-d", f"LEI16@{RATE}"], check=True)
+        part.replace(out)
     return out
+
+
+def _extract_av(path, track, out):
+    """One track at RATE, 16-bit, all channels, on the file's presentation timeline: sample n is
+    heard at n / RATE s. Leading silence is added if the track starts late; anything before 0
+    (priming the decoder didn't drop) is cut."""
+    av = _av()
+    with _open_av(path) as c:
+        streams = c.streams.audio
+        if track >= len(streams):
+            raise AudioError(f"{path.name} has {len(streams)} audio track(s); there is no track {track + 1}")
+        s = streams[track]
+        channels = s.codec_context.channels
+        resampler = av.AudioResampler(format="s16", rate=RATE)
+        written, start, warned = 0, None, False
+        with wave.open(str(out), "wb") as w:
+            w.setnchannels(channels)
+            w.setsampwidth(2)
+            w.setframerate(RATE)
+
+            def put(frames):
+                nonlocal written
+                for f in frames:
+                    x = f.to_ndarray().reshape(-1, channels)
+                    if written < 0:  # still inside the part before 0
+                        cut = min(-written, len(x))
+                        x, written = x[cut:], written + cut
+                    w.writeframes(x.astype("<i2").tobytes())
+                    written += len(x)
+
+            try:
+                for frame in c.decode(s):
+                    if frame.pts is None:
+                        continue
+                    t = float(frame.pts * frame.time_base)
+                    if start is None:
+                        start = int(round(t * RATE))
+                        if start > 0:
+                            w.writeframes(bytes(2 * channels * start))
+                        written = start  # negative: samples to cut
+                    elif not warned and abs(t * RATE - written) > 0.01 * RATE:  # resampler delay is far below 10 ms
+                        print(f"Note: {path.name} track {track + 1} has a gap or jump near {t:.1f} s; "
+                              "audio after it may be off by up to its length.", file=sys.stderr)
+                        warned = True
+                    put(resampler.resample(frame))
+                put(resampler.resample(None))
+            except av.error.FFmpegError as e:
+                raise AudioError(f"decoding {path.name} track {track + 1} failed: {e}") from None
+    if start is None:
+        raise AudioError(f"no audio decoded from {path.name} track {track + 1}")
+
+
+
+def _wav_header(f, path):
+    """(rate, bytes per sample, channels, data offset, frames) of a PCM WAV, including the
+    WAVE_FORMAT_EXTENSIBLE kind afconvert writes, which Python's wave module reads only from 3.12."""
+    riff, _, kind = struct.unpack("<4sI4s", f.read(12))
+    if riff != b"RIFF" or kind != b"WAVE":
+        raise AudioError(f"not a WAV file: {path}")
+    fmt = None
+    while True:
+        head = f.read(8)
+        if len(head) < 8:
+            raise AudioError(f"no audio data in {path}")
+        cid, size = struct.unpack("<4sI", head)
+        if cid == b"fmt ":
+            body = f.read(size + (size & 1))
+            tag, channels, rate, _, align, bits = struct.unpack("<HHIIHH", body[:16])
+            if tag == 0xFFFE and len(body) >= 26:
+                tag = struct.unpack("<H", body[24:26])[0]  # first bytes of the subformat GUID
+            if tag != 1:
+                raise AudioError(f"not integer PCM: {path}")
+            fmt = (rate, bits // 8, channels, align)
+        elif cid == b"data":
+            if fmt is None:
+                raise AudioError(f"WAV data before its format: {path}")
+            data = f.tell()
+            f.seek(0, 2)
+            size = min(size, f.tell() - data) if size else f.tell() - data
+            return fmt[0], fmt[1], fmt[2], data, size // fmt[3]
+        else:
+            f.seek(size + (size & 1), 1)
 
 
 class Reader:
     """Random access to one channel (or the mix) of a 12 kHz WAV, as floats."""
 
     def __init__(self, path, channel="mix"):
-        self.w = wave.open(str(path))
-        if (self.w.getframerate(), self.w.getsampwidth()) != (RATE, 2):
+        self.f = open(path, "rb")
+        rate, width, self.channels, self.data, self.frames = _wav_header(self.f, path)
+        if (rate, width) != (RATE, 2):
             raise AudioError(f"expected {RATE} Hz 16-bit: {path}")
-        self.channels = self.w.getnchannels()
-        self.frames = self.w.getnframes()
         if channel != "mix" and int(channel) > self.channels:
             raise AudioError(f"channel {channel} asked for, but the audio has {self.channels}")
         self.channel = channel
@@ -236,14 +369,14 @@ class Reader:
         out = np.zeros(max(end - start, 0), np.float32)
         a, b = max(start, 0), min(end, self.frames)
         if a < b:
-            self.w.setpos(a)
-            x = np.frombuffer(self.w.readframes(b - a), "<i2").reshape(-1, self.channels)
+            self.f.seek(self.data + 2 * self.channels * a)
+            x = np.frombuffer(self.f.read(2 * self.channels * (b - a)), "<i2").reshape(-1, self.channels)
             x = x.mean(1) if self.channel == "mix" else x[:, int(self.channel) - 1]
             out[a - start:b - start] = x.astype(np.float32) / 32768
         return out
 
     def close(self):
-        self.w.close()
+        self.f.close()
 
 
 # ---------------------------------------------------------------- preparing the analysis audio
@@ -271,7 +404,8 @@ def write_mapped(reader, out, frames, source_index):
 
 def own_timeline(choice, shift):
     """The chosen channel as mono, on the file's own timeline (edit list and priming applied)."""
-    key = hashlib.sha1(json.dumps([VERSION, choice.spec, shift]).encode()).hexdigest()[:10]
+    parts = [VERSION, choice.spec, shift] + (["pyav"] if decoder() == "pyav" else [])
+    key = hashlib.sha1(json.dumps(parts).encode()).hexdigest()[:10]
     out = CACHE / f"{_stat_key(choice.file)}-a{key}.wav"
     if not out.exists():
         r = Reader(extract(choice.file, choice.track), choice.channel)
@@ -310,11 +444,11 @@ def prepare(choice, video, offset=None):
             raise AudioError(f"the video has no audio to sync to ({e}); give --offset") from e
         cached = CACHE / f"{_stat_key(video)}-sync-{mono.stem}-{sync.VERSION}.json"
         if cached.exists():
-            result = json.loads(cached.read_text())
+            result = json.loads(cached.read_text(encoding="utf-8"))
         else:
             print("Syncing the audio file to the video...", file=sys.stderr)
             result = sync.match(ref, mono)
-            cached.write_text(json.dumps(result))
+            cached.write_text(json.dumps(result), encoding="utf-8")
         frames = Reader(ref).frames
     summary["sync"] = {k: v for k, v in result.items() if k != "knots"}
     knots = np.array(result["knots"], float)
@@ -378,8 +512,9 @@ def describe(path, out_dir, separate=False):
 
 
 def shell_spec(path, ch):
+    from paths import quote
     suffix = {"mix": "", "1": ":L", "2": ":R"}.get(ch, f":{ch}")
-    return f"'{path}{suffix}'" if " " in str(path) else f"{path}{suffix}"
+    return quote(f"{path}{suffix}")
 
 
 def _level(r):

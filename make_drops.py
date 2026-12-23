@@ -62,7 +62,7 @@ def read_drops(table, default_hold):
 def saved_effect(out):
     """Settings chosen on the review page (effect.json next to drops.csv), or {}."""
     try:
-        saved = json.loads((out / "effect.json").read_text())
+        saved = json.loads((out / "effect.json").read_text(encoding="utf-8"))
         return saved if isinstance(saved, dict) else {}
     except (OSError, ValueError):
         return {}
@@ -107,7 +107,7 @@ def main():
 
     meta = out / "settings.json"
     try:
-        saved = json.loads(meta.read_text()) if meta.exists() else {}
+        saved = json.loads(meta.read_text(encoding="utf-8")) if meta.exists() else {}
     except ValueError:
         saved = {}
     if meta.exists() and "audio" not in saved:
@@ -145,8 +145,8 @@ def main():
         values[f"UseView{l}"] = 1
     keys = keyframes.all_keys(moves)
     drops_file = out / f"{source.stem}.drops"
-    drops_file.write_text(drops_text(source.stem, source.name, fps, hold, letters, switched_on, keys))
-    with open(out / "keyframes.csv", "w", newline="") as f:
+    drops_file.write_text(drops_text(source.stem, source.name, fps, hold, letters, switched_on, keys), encoding="utf-8")
+    with open(out / "keyframes.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(["visit", "view", "drop times", "frame", "time", "position"])
         for n, m in enumerate(moves, start=1):
@@ -169,7 +169,7 @@ def main():
           + ("" if moves[-1].returns else "; the video ends during the last hold"))
     print(f"Keyframe list: {out / 'keyframes.csv'}")
     print("In Resolve: drag DropReframer onto the untrimmed clip, choose this .drops file under "
-          "Drop File, and click Load Drops. Resolve can stay open.")
+          "Drop File, move the playhead once, and click Load Drops. Resolve can stay open.")
 
 
 if __name__ == "__main__":

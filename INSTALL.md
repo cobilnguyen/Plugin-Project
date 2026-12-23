@@ -1,0 +1,227 @@
+# 360 Drop Reframer: download, install and use
+
+360 Drop Reframer turns a 360 video of a DJ set into a normal flat video. The camera stays on
+the DJ, turns to the crowd on each drop, then comes back.
+
+It has two parts, and this guide sets up both:
+
+- **Drop Finder** listens to the set and finds the drops. You check them on a page in your web
+  browser.
+- **DropReframer** is an effect for DaVinci Resolve. It reads the drops and moves the camera.
+
+**You need:**
+
+- a Mac or a Windows PC
+- DaVinci Resolve 21.2 (the free version is fine)
+- an internet connection while installing
+
+You don't need a GitHub account, and you won't need to type any commands.
+
+Windows support is new and hasn't been tested on a Windows PC yet. If something goes wrong,
+please report what happened.
+
+## 1. Download
+
+1. Click this link: **[download 360 Drop Reframer](https://github.com/cobilnguyen/Plugin-Project/archive/refs/heads/main.zip)**.
+   A ZIP file downloads. You don't need to sign in or click anything on GitHub.
+2. Find it in your Downloads folder and double-click it to unzip it. On a Mac, Safari may have
+   unzipped it already. You get a folder called `Plugin-Project-main`.
+3. Rename the folder to `360 Drop Reframer`, and move it somewhere it can stay, such as your
+   Documents folder. Do this before installing.
+
+Inside the folder are the files you'll double-click:
+
+| Mac | Windows | What it does |
+|---|---|---|
+| Install (Mac) | Install (Windows) | Sets everything up. Once, and again after an update. |
+| Find Drops (Mac) | Find Drops (Windows) | Finds the drops in a set and opens the review page. |
+| Make Drops File (Mac) | Make Drops File (Windows) | Makes the file the Resolve effect reads. |
+
+## 2. Install
+
+**Quit DaVinci Resolve first.** The installer won't run while Resolve is open.
+
+### Mac
+
+1. Double-click **Install (Mac)**.
+2. The first time, macOS blocks it, because it was downloaded from the internet and isn't from
+   the App Store. A message says Apple couldn't check it. Click **Done**, then:
+   - open **System Settings > Privacy & Security**;
+   - scroll down to the message about "Install (Mac)" and click **Open Anyway**;
+   - enter your password if asked, then click **Open Anyway** again.
+
+   You only do this once. Install unblocks the other files in the folder.
+3. A Terminal window opens and shows what it's doing. If macOS asks whether Terminal may access
+   a folder, such as Documents, click **Allow**. If this is the first time this Mac needs
+   Apple's developer tools, a window asks to install them. Click **Install**, wait for it to
+   finish (a few minutes), then double-click **Install (Mac)** again.
+4. When it says **Installed**, press Return to close the window.
+
+### Windows
+
+1. Double-click **Install (Windows)**.
+2. If Windows says "Windows protected your PC", click **More info**, then **Run anyway**.
+3. If Python isn't installed, the window offers to install it. Press **Y**. When Python is
+   installed, close the window and double-click **Install (Windows)** again. If it can't install
+   Python itself, it opens python.org: download the installer, run it, then double-click
+   **Install (Windows)** again.
+4. When it says **Installed**, press any key to close the window.
+
+The installer gets two small packages the Drop Finder needs and puts them inside the tool's
+folder. It also copies the DropReframer effect into Resolve. Nothing else on your computer is
+changed.
+
+## 3. Use it for a set
+
+Do these steps for each new set.
+
+### Step 1: Get the video ready
+
+Export the 360 video as an equirectangular MP4 or MOV, the usual export from 360 camera apps.
+If you also have a recording from the mixer, put it in the same folder as the video. The Drop
+Finder will notice it.
+
+### Step 2: Find the drops
+
+1. Double-click **Find Drops**.
+2. A window opens for choosing the video. It may be hidden behind the other windows. Choose the
+   set's video and click **Open**.
+3. Wait while it listens to the set. The first time can take a minute or two for a long set.
+4. The review page opens in your web browser.
+
+Leave the Find Drops window open while you review. The review page needs it.
+
+### Step 3: Review the drops
+
+The review page lists every drop it found. For each one, listen and decide if it's a real drop.
+
+- Click a time to hear the drop from 8 seconds before it.
+- Press **Y** for a real drop and **N** for not a drop. **↓** goes to the next one.
+- **Add a drop here** adds a drop it missed, at the point you're listening to.
+- **Hold** is how long the camera stays on the crowd before turning back. 15 seconds is the
+  default.
+- **View** chooses where the camera goes for a drop. B is the crowd.
+
+Everything is saved as you go. The page explains the rest of its controls.
+
+**Change audio**, at the top, is for when you'd rather use other audio than the video's own
+sound, for example the mixer recording. Choose it from the list, or click **Choose another
+file…**. Then say what kind of sound it is:
+
+- **Line:** recorded straight from the mixer
+- **Room:** the camera's or a microphone's sound
+- **Mixed:** both together
+
+Click **Analyze**. The drops are found again, and your choices are kept.
+
+When you've finished, close the review page and the Find Drops window.
+
+### Step 4: Make the drops file
+
+1. Double-click **Make Drops File**.
+2. It asks if it's for the video you just reviewed. Press **Return** for yes.
+3. A Finder or File Explorer window opens with the new file selected. It ends in `.drops`, and
+   it's in the tool's `output` folder.
+
+### Step 5: Put the effect on the video in Resolve
+
+1. In Resolve, open **Project Settings** (the gear at the bottom right):
+   - set the timeline resolution to **3840 x 2160**;
+   - under **Image Scaling**, set "Mismatched resolution files" to **Stretch frame to all corners**;
+   - set the timeline frame rate to the video's frame rate.
+2. Put the **whole, uncut** video on the timeline.
+3. On the **Edit** page, open the **Effects** panel. Find **DropReframer** under **Effects** and
+   drag it onto the clip.
+4. Select the clip and open the **Inspector**. Under **Drop File**, choose the `.drops` file from
+   step 4.
+5. **Move the playhead once** (click anywhere on the timeline), then click **Load Drops**.
+   **Status** says how many keyframes it loaded.
+
+### Step 6: Aim the camera
+
+1. View **A** is the DJ and view **B** is the crowd. Move a view's sliders (Pitch, Yaw, Field Of
+   View) to aim it. An orange frame shows which view you're editing.
+2. When both look right, set **Edit View** to **Off** and play the video back.
+3. **Trim the video only now**, after the effect is on. The camera moves are timed from the
+   start of the uncut clip.
+
+For a vertical video (Instagram, TikTok), finish the horizontal version first, then crop a 9:16
+frame out of it.
+
+## Things to know
+
+- The effect must go on the **uncut** clip, on a 3840 x 2160 timeline with "Stretch frame to all
+  corners". A smaller timeline gives a softer picture.
+- If **Status** warns about the frame rate, set the timeline's frame rate to the video's.
+- To change your choices later, double-click **Find Drops** and choose the same video. The review
+  page opens with everything you chose before. Then make the drops file again and click
+  **Load Drops** again. The views you aimed stay as they are.
+- Your results are kept in the `output` folder inside the tool's folder.
+
+## Updating
+
+1. Download the new version as in section 1, and unzip it.
+2. Move the `output` folder from your old `360 Drop Reframer` folder into the new one. It holds
+   your results.
+3. Replace the old folder with the new one, then double-click **Install** again.
+
+## Troubleshooting
+
+- **"DaVinci Resolve is open"**: quit Resolve completely, then double-click Install again.
+- **DropReframer isn't in Resolve's Effects panel**: restart Resolve. If it's still missing,
+  double-click Install again with Resolve closed.
+- **The window for choosing the video doesn't appear**: look behind your other windows. If it
+  never appears, drag the video file into the Find Drops window and press Return.
+- **"isn't installed yet"**: double-click Install first.
+- **The installer says it couldn't install the packages**: check the internet connection and
+  double-click Install again.
+- **A Mac says the file "can't be opened"**: see Install, Mac, step 2.
+
+## Uninstalling
+
+Quit Resolve. Open a terminal in the tool's folder (see "Where to run commands" below), then run
+`python3 install.py --uninstall` on a Mac or `py install.py --uninstall` on Windows. It asks
+before removing the effect from Resolve and the tool's packages and cache. Your results in
+`output` are kept. Then delete the folder if you don't need it.
+
+---
+
+## For terminal users
+
+Everything above can also be done with commands. You can also get the tool with
+`git clone https://github.com/cobilnguyen/Plugin-Project.git`.
+
+### Where to run commands
+
+Run commands in a terminal opened in the tool's folder:
+
+- **Mac:** in Terminal, type `cd ` (with a space), drag the folder into the window and press
+  Return.
+- **Windows:** click File Explorer's address bar in the folder, type `powershell` and press Enter.
+
+`PY` below is the tool's own Python, made by the installer: `.venv/bin/python` on a Mac, or
+`.venv\Scripts\python` on Windows.
+
+### Commands
+
+| Command | What it does |
+|---|---|
+| `python3 install.py` (Mac), `py install.py` (Windows) | Install or update. `--uninstall` removes the effect, `.venv` and the cache. `--no-resolve` sets up Python only. `--resolve-dir DIR` names Resolve's Fusion folder if it isn't in the usual place. |
+| `PY drop_finder.py VIDEO` | Find the drops. Results go to `output/<video name>/`. |
+| `PY drop_finder.py VIDEO --review` | Serve the review page at `http://localhost:8360`. Ctrl-C stops it. |
+| `PY drop_finder.py VIDEO --list-audio` | List the video's audio tracks and channels, with short samples. |
+| `PY drop_finder.py VIDEO --audio 2:L` | Analyze track 2, left channel. `--audio mixer.wav` analyzes a separate file, synced automatically (or give `--offset SECONDS`). `--kind room` or `--kind mixed` sets the kind of sound; line is the default. |
+| `PY make_drops.py VIDEO` | Write `output/<name>/<name>.drops`. `--hold SECONDS` overrides the page's hold. `--fps 30000/1001` sets the timeline frame rate if it differs from the video's. |
+| `PY launcher.py find` and `PY launcher.py make` | What the double-click files run. |
+| `PY drop_finder.py VIDEO --add-to-evaluation` | Save a reviewed set as test data. |
+| `PY evaluation/evaluate.py [--explain]` | Measure the detector against the saved test sets. |
+
+### Where things are
+
+- Effect: `DropReframer.fuse` goes in `Fuses/DropReframer/`, and `DropReframer.setting` in
+  `Templates/Edit/Effects/DropReframer/`. Both are inside Resolve's Fusion folder:
+  - Mac: `~/Library/Application Support/Blackmagic Design/DaVinci Resolve/Fusion/`
+  - Windows: `%APPDATA%\Blackmagic Design\DaVinci Resolve\Support\Fusion\`
+- Audio cache, a few hundred MB per set and safe to delete: `~/Library/Caches/drop-finder` on a
+  Mac, `%LOCALAPPDATA%\drop-finder\Cache` on Windows.
+- Audio is read with macOS's built-in `afconvert`, or with PyAV on Windows.

@@ -1,0 +1,23 @@
+#!/bin/sh
+# Double-click to install or update 360 Drop Reframer on a Mac. See INSTALL.md.
+cd "$(dirname "$0")" || exit 1
+clear
+echo "Installing 360 Drop Reframer"
+echo
+# macOS blocks each downloaded file until it is allowed. Allowing this one file allows the rest.
+xattr -dr com.apple.quarantine . 2>/dev/null
+chmod +x ./*.command 2>/dev/null
+if ! xcode-select -p >/dev/null 2>&1; then
+  echo "First, Apple's command line tools are needed. They include Python."
+  echo "A window is asking to install them: click Install and wait until it says it's done."
+  echo "Then double-click Install again."
+  xcode-select --install 2>/dev/null
+  echo
+  echo "Press Return to close this window."
+  read -r _
+  exit 1
+fi
+/usr/bin/python3 install.py
+echo
+echo "Press Return to close this window."
+read -r _

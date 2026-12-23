@@ -1,0 +1,11 @@
+# Windows runs .bat files with CRLF line endings; macOS needs LF in .command files.
+*.bat text eol=crlf
+*.command text eol=lf
+*.sh text eol=lf
+
+# Left out of GitHub's "Download ZIP" (and git archive): developer files users don't need.
+tests/ export-ignore
+SPEC.md export-ignore
+HANDOFF-*.md export-ignore
+.gitignore export-ignore
+.gitattributes export-ignore

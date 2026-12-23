@@ -1,6 +1,8 @@
 """Check choosing tracks and channels, and timing against AVFoundation.
 
-    .venv/bin/python tests/phase2/test_audio.py [video, default ~/Desktop/HeTheySet.mp4]
+    .venv/bin/python tests/phase2/test_audio.py [video, default ~/Desktop/HeTheySet.mp4] [--clip-only]
+
+Set DROP_FINDER_DECODER=pyav to test the PyAV decoder (the one used on Windows) instead.
 
 Builds a 20 s test clip from the video: its video and audio, plus a second track of
 generated stereo PCM (left: 10 ms bursts at k + 0.25 s; right: a 440 Hz tone on even
@@ -38,7 +40,9 @@ def make_pcm(path, seconds=20, rate=48000):
 
 
 def main():
-    video = Path(sys.argv[1] if len(sys.argv) > 1 else "~/Desktop/HeTheySet.mp4").expanduser().resolve()
+    args = [a for a in sys.argv[1:] if a != "--clip-only"]
+    video = Path(args[0] if args else "~/Desktop/HeTheySet.mp4").expanduser().resolve()
+    print(f"decoder: {audio.decoder()}")
     failures = []
 
     def check(ok, text):
@@ -94,7 +98,7 @@ def main():
         check(len(list(Path(tmp).glob("*.wav"))) == 6, "listing: 6 samples written")
 
     # Timing through the full video.
-    if video.stat().st_size > 1e8:
+    if video.stat().st_size > 1e8 and "--clip-only" not in sys.argv:
         wav, info = audio.prepare(audio.parse(None, video), video)
         length = audio.Reader(wav).frames / audio.RATE
         print(f"      full video timing shift {info['timing_shift'] * 1000:+.2f} ms")
