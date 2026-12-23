@@ -51,7 +51,7 @@ Dev commands: `.venv/bin/python Program/drop_finder.py VIDEO`, `... Program/make
 
 - **Resolve:** closed at handoff. Installed: `DropReframer.fuse`, `DropReframer.setting`, and `DropReframer HeTheySet.setting` (the owner's reference; don't remove it or ship it). KartaVR is also installed; `tests/phase3/test_kernel.py` reads it.
 - **Owner's HeTheySet results** are in `Results/HeTheySet/` (renamed from `output/`). Their Resolve project's Drop File still points at the old `output/` path, so it needs choosing again before the next Load Drops.
-- **Downloads:** the current test install is `~/Downloads/Plugin-Project-main 3` (latest theme, `.venv` installed). Its `Results/NiionMitis/` is fully reviewed (72 drops: 37 yes, 35 no, no camera moves) and `NiionMitis.drops` exists. Whether the owner did the Resolve steps on NiionMitis is unknown; ask. `Plugin-Project-main` and `Plugin-Project-main 2` are older copies.
+- **Downloads:** the current test install is `~/Downloads/Plugin-Project-main 3` (latest theme, `.venv` installed). Its `Results/NiionMitis/` is fully reviewed (72 drops: 37 yes, 35 no, no camera moves) and `NiionMitis.drops` exists. The owner has done the Resolve steps on NiionMitis. It all worked: keyframes turned to the crowd and returned as expected, no visible errors. `Plugin-Project-main` and `Plugin-Project-main 2` are older copies.
 - **Audio cache:** `~/Library/Caches/drop-finder`. It's shared by every copy and keyed by file size and modification time.
 
 ## Tests (all passing at handoff)
