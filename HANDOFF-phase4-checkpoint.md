@@ -1,4 +1,4 @@
-# Handoff: 360 Drop Reframer, phase 4 (sharing), checkpoint and follow-ups
+# Handoff: 360 Drop Reframer, working version (commit `29e49d3`): detector and UI/UX work only
 
 You are picking up a DaVinci Resolve plugin project at /Users/cobinguyen/Plugin Project. It reframes 360 video of DJ sets: the camera stays on the DJ, turns to the crowd on each drop, then comes back. Target: Resolve 21.2 free edition, macOS (Apple M1) and Windows.
 
@@ -6,13 +6,13 @@ You are picking up a DaVinci Resolve plugin project at /Users/cobinguyen/Plugin 
 
 ## Where things stand
 
-**Working version (owner, 2026-12-23):** the owner committed the state below as the working version of the plugin system. From here on, only two kinds of work: improvements and experimental ideas for the drop detector (in the experimental detector first), and UI/UX adjustments. Anything else (new features, changes to the Resolve effect's behaviour, the install route, file formats) needs the owner's go-ahead first. Keep the working path's behaviour unchanged unless the owner decides otherwise, and check it as before (`evaluate.py` output, the install rehearsal, all tests).
+**Working version (owner, 2026-12-23):** commit `29e49d3` ("Phase 4: Cleaning up instructions From here the program is now usable"), pushed to `origin/main`, is the working version of the plugin system. The working tree was clean at handoff. From here on, only two kinds of work: improvements and experimental ideas for the drop detector (in the experimental detector first), and UI/UX adjustments. Anything else (new features, changes to the Resolve effect's behaviour, the install route, file formats) needs the owner's go-ahead first. Keep the working path's behaviour unchanged unless the owner decides otherwise, and check it as before (`evaluate.py` output, the install rehearsal, all tests).
 
-Phase 4 is built. The last pushed commit is `2811611` (handoff only; the code is as of `64d6a23`). Everything the phase asked for is done: installer, install guide, licence, credits, and the review screen and evaluation tools in the download. **The checkpoint is not done:** an install on a Mac that has never had the tool. The owner has no such Mac yet and will do it later. There is no phase 5: section 9 ends at phase 4. Don't start anything new, including section 10's ideas, without the owner's go-ahead; ask what they want next.
+Phase 4 is built and everything below is in `29e49d3`. Everything the phase asked for is done: installer, install guide, licence, credits, and the review screen and evaluation tools in the download. **The checkpoint is not done:** an install on a Mac that has never had the tool. The owner has no such Mac yet and will do it later. There is no phase 5: section 9 ends at phase 4. Section 10's ideas count as new work unless they're detector improvements; ask what the owner wants next.
 
-### Committed by the owner as the working version (all from 2026-12-23, all tested)
+### In the working version, `29e49d3` (all from 2026-12-23, all tested)
 
-The owner was committing these at handoff; check `git log` and `git status` to confirm. If anything is still uncommitted, don't commit it yourself.
+The full test suite passed just before the commit: every Python and Lua test, the Metal check, the install rehearsal, `luac -p` on the Fuse, and `evaluate.py`'s output unchanged. git recorded the moved files as renames.
 
 1. **Tidier download, `Program/` grouped by role** (SPEC: "Tidier download and code grouped by role").
    - `COPYING` and `CREDITS.md` moved into `Program/`. `LICENSE`, `INSTALL.md` (name kept, owner's choice) and `README.md` stay at the top.
@@ -40,10 +40,9 @@ The owner was committing these at handoff; check `git log` and `git status` to c
 7. **INSTALL.md step 3 reworded** (SPEC: "Guide, step 3 reworded"). The owner had read Change audio's **Analyze** as the way to confirm a finished review. Step 3 now says choices save themselves and there's no confirm button, and gives the finishing steps first (close the page, Control-C, step 4). Change audio comes after them, under "Only if you want to use other audio".
 8. **Review page note: "Your choices save automatically"** (SPEC: "Review page: Your choices save automatically"). Under "Audio analyzed", it says there's nothing to confirm and what to do when finished (close the page, Control-C, 3. Make Drops File). It shows only when the page is served (`#savenote` in `Program/finder/review_template.html`). Opened as a file, the page doesn't save by itself, and the help panel's last line (`#how`) says so. Existing sets get the note when reopened.
 
-**After the owner pushes, still to check:**
-- In the real GitHub ZIP, `Mac/4. Uninstall.command` is executable and `Windows/4. Uninstall.bat` has CRLF line endings.
-- A fresh download, with an older Results folder moved in, reopens a set.
-- `find_drops_experimental.py` is in the ZIP and `tests/` isn't.
+**ZIP checked locally (2026-12-23):** `git archive` of `29e49d3` (what GitHub's Download ZIP uses), unzipped with `ditto`, has only INSTALL.md, README.md, LICENSE, Mac, Windows and Program at the top. All four `.command` files are executable, `4. Uninstall.bat` has CRLF, the experimental program, `cache.py` and NiionMitis's test data are in it, and `tests/`, SPEC.md and the handoffs are left out.
+
+**Still to check, by the owner:** the real GitHub ZIP downloaded in a browser (not yet done since this push), and that a fresh download with an older Results folder moved in reopens a set. The copies in ~/Downloads are all from before `29e49d3`.
 
 ### Done earlier beyond the phase, at the owner's request (all in SPEC)
 
