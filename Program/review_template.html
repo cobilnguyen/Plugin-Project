@@ -1,42 +1,95 @@
 <!DOCTYPE html>
 <html lang="en"><meta charset="utf-8"><title>Drops: __NAME__</title>
 <style>
-:root{color-scheme:light dark;--fg:light-dark(#1c1c1c,#eee);--dim:light-dark(#666,#aaa);--bg:light-dark(#fff,#161616);
---grid:light-dark(#ddd,#383838);--bass:light-dark(#2a6fbb,#69a9ee);--drop:light-dark(#c4421a,#ff8a5c)}
-body{font:14px system-ui;margin:0 auto;max-width:1200px;padding:0 20px 40px;color:var(--fg);background:var(--bg)}
-header{position:sticky;top:0;background:var(--bg);padding:12px 0;border-bottom:1px solid var(--grid)}
-h1{font-size:18px;margin:0 0 6px}p{margin:6px 0;color:var(--dim)}#error,#unsaved{color:var(--drop)}audio{width:100%}
-canvas{width:100%;display:block;cursor:pointer}#zoom{height:170px}.row{height:84px;margin-top:6px}
-table{border-collapse:collapse;margin:14px 0;font-variant-numeric:tabular-nums}
-td,th{padding:4px 18px 4px 0;text-align:left;border-bottom:1px solid var(--grid)}
-button{font:inherit;color:var(--drop);background:none;border:0;padding:0;cursor:pointer;text-decoration:underline}
-.pick{display:inline-flex}.pick button{color:var(--fg);text-decoration:none;border:1px solid var(--grid);padding:4px 14px}
-.pick button:first-child{border-radius:6px 0 0 6px}.pick button:last-child{border-radius:0 6px 6px 0;border-left:0}
-.pick button[aria-pressed=true]{background:var(--drop);color:var(--bg);font-weight:600}.pick button:disabled{opacity:.4;cursor:default}
-#bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:8px 0}#bar>button{color:var(--fg)}#now{font-weight:600;font-variant-numeric:tabular-nums}
-tr.on td{background:light-dark(#f3ece9,#2b2320)}
-select{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--grid);border-radius:6px;padding:3px 6px}#views label{margin-left:6px;white-space:nowrap}input[type=number]{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--grid);border-radius:6px;padding:3px 6px}
-dialog{color:var(--fg);background:var(--bg);border:1px solid var(--grid);border-radius:10px;padding:18px 22px;max-width:560px}
-dialog::backdrop{background:#0006}dialog h2{font-size:16px;margin:0 0 10px}dialog fieldset{border:0;padding:0;margin:0 0 14px}
-dialog legend{font-weight:600;margin-bottom:4px}dialog label{display:block;margin:3px 0}dialog small{color:var(--dim)}
-.buttons{display:flex;gap:10px;justify-content:flex-end;margin-top:8px}.buttons button,#otherfile{color:var(--fg);text-decoration:none;border:1px solid var(--grid);border-radius:6px;padding:4px 14px}
-.buttons button.main{background:var(--drop);color:var(--bg);font-weight:600;border-color:var(--drop)}.buttons button:disabled{opacity:.5;cursor:default}
-#audiohint{color:var(--drop)}#chaudio{color:var(--fg);text-decoration:none;border:1px solid var(--grid);border-radius:6px;padding:2px 10px}.move{color:var(--bass)}#audiostatus{min-height:1.4em}
+:root{color-scheme:light dark;--fg:light-dark(#1d1d1f,#f2f2f2);--dim:light-dark(#6b6b70,#a1a1a6);--bg:light-dark(#f7f7f8,#141416);
+--card:light-dark(#fff,#1e1e21);--grid:light-dark(#e2e2e6,#35353a);--hover:light-dark(#f1f1f4,#26262a);--bass:light-dark(#2a6fbb,#69a9ee);
+--drop:light-dark(#c4421a,#ff8a5c);--soft:light-dark(#fbeee8,#33241e)}
+*{box-sizing:border-box}
+body{font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;margin:0 auto;max-width:1200px;padding:0 24px 48px;color:var(--fg);background:var(--bg)}
+header{position:sticky;top:0;z-index:2;background:var(--bg);padding:16px 0 10px;border-bottom:1px solid var(--grid)}
+.top{display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
+h1{font-size:21px;font-weight:650;margin:0;letter-spacing:-.01em}h2{font-size:16px;margin:0 0 10px}h3{font-size:14px;margin:12px 0 4px}
+p{margin:6px 0}.sub{margin:2px 0 8px;color:var(--dim)}.sub strong{color:var(--fg);font-weight:550}.note{color:var(--dim);font-size:13px}
+.chip{background:var(--card);border:1px solid var(--grid);border-radius:999px;padding:4px 12px;font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
+audio{width:100%;margin:4px 0}.alert{color:var(--drop);font-weight:550}#audiohint{color:var(--drop);font-size:13px;margin:0 0 6px}
+#bar,#settings{display:flex;flex-wrap:wrap;align-items:center;gap:8px 28px;margin:8px 0}#settings{gap:8px 18px}
+.group{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+button{font:inherit;cursor:pointer;color:inherit}
+.btn,.pick button,.buttons button,#otherfile{color:var(--fg);background:var(--card);border:1px solid var(--grid);border-radius:8px;padding:5px 12px}
+.btn:hover,.pick button:hover:not(:disabled),.buttons button:hover,#otherfile:hover{border-color:var(--dim);background:var(--hover)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--bass);outline-offset:1px}
+.btn.small{padding:2px 10px;font-size:13px}.btn.move-btn{color:var(--bass)}
+kbd{font:11px/1.6 ui-monospace,Menlo,monospace;border:1px solid var(--grid);border-bottom-width:2px;border-radius:4px;padding:0 5px;margin-left:6px;color:var(--dim);background:var(--bg)}
+.label{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--dim)}#now{font-weight:650;font-variant-numeric:tabular-nums;min-width:4.5em}
+.pick{display:inline-flex}.pick button{border-radius:0;padding:4px 14px}.pick button:first-child{border-radius:8px 0 0 8px}
+.pick button:last-child{border-radius:0 8px 8px 0;border-left:0}.pick button[aria-pressed=true]{background:var(--drop);border-color:var(--drop);color:#fff;font-weight:600}
+.pick button:disabled{opacity:.4;cursor:default}
+select,input[type=number]{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--grid);border-radius:8px;padding:4px 8px}
+#views{display:inline-flex;flex-wrap:wrap;align-items:center;gap:2px 10px}#views label{white-space:nowrap}
+canvas{width:100%;display:block;cursor:pointer;background:var(--card);border:1px solid var(--grid);border-radius:10px}
+#zoom{height:170px;margin-top:6px}.row{height:84px;margin-top:8px}
+.legend{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:13px;color:var(--dim);margin:10px 0 0}
+.legend i{display:inline-block;width:24px;height:0;border-top:2px solid var(--drop);vertical-align:middle;margin-right:6px}
+.legend .no{border-top-style:dashed}.legend .todo{border-top-style:dotted}.legend .mv{border-top:2px dashed var(--bass)}
+.legend .blue{border-top-color:var(--bass)}.legend .grey{border-top-color:var(--dim)}
+details{background:var(--card);border:1px solid var(--grid);border-radius:10px;padding:10px 16px;margin:16px 0}
+summary{cursor:pointer;font-weight:600}.help{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:0 32px}
+.help ul{margin:0;padding-left:18px}.help li{margin:3px 0}
+table{width:100%;border-collapse:separate;border-spacing:0;margin:16px 0;font-variant-numeric:tabular-nums;background:var(--card);border:1px solid var(--grid);border-radius:10px;overflow:hidden}
+th{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--dim);font-weight:600;background:var(--bg)}
+td,th{padding:7px 14px;text-align:left;border-bottom:1px solid var(--grid)}tbody tr:last-child td{border-bottom:0}
+tbody tr:hover td{background:var(--hover)}tr.on td{background:var(--soft)}
+#list td:first-child button{background:none;border:0;padding:0;color:var(--drop);font-weight:600}
+#list td:first-child button:hover{text-decoration:underline}.move{color:var(--bass)}
+.movecell{color:var(--bass)}.movecell button{background:none;border:0;padding:0;color:var(--dim);text-decoration:underline;margin-left:8px}
+dialog{color:var(--fg);background:var(--card);border:1px solid var(--grid);border-radius:12px;padding:20px 24px;max-width:560px}
+dialog::backdrop{background:#0008}dialog fieldset{border:0;padding:0;margin:0 0 14px}dialog legend{font-weight:600;margin-bottom:4px}
+dialog label{display:block;margin:3px 0}dialog small{color:var(--dim)}#audiostatus{min-height:1.4em}
+.buttons{display:flex;gap:10px;justify-content:flex-end;margin-top:8px}
+.buttons button.main{background:var(--drop);color:#fff;font-weight:600;border-color:var(--drop)}.buttons button:disabled{opacity:.5;cursor:default}
 </style>
-<header><h1>__NAME__</h1><p>Audio analyzed: __SOURCE__ &nbsp;<button id="chaudio" hidden>Change audio</button> <span id="audiohint"></span></p><audio id="audio" controls preload="metadata"></audio>
-<p id="error" hidden>The audio can't play here. In a terminal, run <code>__COMMAND__</code> and open the address it prints.</p>
-<p id="unsaved" role="alert" hidden></p>
-<div id="bar"><button id="prev">Previous</button><span id="now"></span><span id="nowpick"></span><button id="next">Next</button>
-<button id="nextnew">Next to review</button><button id="replay">Replay</button><button id="add">Add a drop here</button><button id="addmove">Add a camera move here</button><span id="count"></span><button id="test" hidden>Save as test data</button>
-<label>Hold <input id="hold" type="number" min="0" max="3600" step="0.5" style="width:4.5em" aria-label="Hold time in seconds"> s</label>
-<span id="views"></span>
-<span id="file" hidden><button id="save">Download drops.csv</button> &nbsp;<button id="copy">Copy as CSV</button></span></div>
+<header>
+<div class="top"><div><h1>__NAME__</h1>
+<p class="sub">Audio analyzed: <strong>__SOURCE__</strong> &nbsp;<button id="chaudio" class="btn small" hidden>Change audio</button></p>
+<p id="audiohint"></p></div><span id="count" class="chip"></span></div>
+<audio id="audio" controls preload="metadata"></audio>
+<p id="error" class="alert" hidden>The audio can't play here. In a terminal, run <code>__COMMAND__</code> and open the address it prints.</p>
+<p id="unsaved" class="alert" role="alert" hidden></p>
+<div id="bar">
+<div class="group" role="group" aria-label="Move between drops"><button id="prev" class="btn">Previous<kbd>↑</kbd></button><button id="next" class="btn">Next<kbd>↓</kbd></button>
+<button id="nextnew" class="btn">Next to review<kbd>U</kbd></button><button id="replay" class="btn">Replay<kbd>P</kbd></button></div>
+<div class="group" role="group" aria-label="The selected drop"><span class="label">Selected</span><span id="now"></span><span id="nowpick"></span></div>
+<div class="group" role="group" aria-label="Add"><button id="add" class="btn">+ Drop here<kbd>A</kbd></button><button id="addmove" class="btn move-btn">+ Camera move here<kbd>M</kbd></button></div>
+</div>
+<div id="settings"><label>Hold <input id="hold" type="number" min="0" max="3600" step="0.5" style="width:4.5em" aria-label="Hold time in seconds"> s</label>
+<span id="views"></span><button id="test" class="btn small" hidden>Save as test data</button>
+<span id="file" hidden><button id="save" class="btn small">Download drops.csv</button> <button id="copy" class="btn small">Copy as CSV</button></span></div>
 <canvas id="zoom"></canvas></header>
-<p>Keys: <b>Y</b> yes, <b>N</b> no, <b>↓</b> next, <b>↑</b> previous, <b>U</b> next to review, <b>P</b> replay, <b>A</b> add a drop at the playhead, <b>M</b> add a camera move at the playhead. Y and N mark the drop nearest the playhead. <span id="how"></span></p>
-<p>Click a time to hear a drop from 8 s before it, or click any curve to play from there. The blue curve is fast bass level (RMS) in dB against
-the typical level nearby, and the grey curve is its slow 8 s baseline. A drop needs the grey curve below the lower dashed line (a breakdown) and the blue
-one to jump above the upper line. Solid markers are accepted, dashed ones are not, and dotted ones still need a review. Blue dash-dot markers are camera moves: the camera turns there like on a drop, but a camera move isn't a drop, so it is never used to measure or train the drop finder. Breakdown before is how long the bass was gone: long, medium or short. None means you added the drop. View is where the camera goes for that drop: one of the views switched on under Views on (A and B always are; tick C to H to use them), or Rotation for the effect's Drop Views. Keys 1 to 8 choose A to H, and 0 chooses Rotation. Hold is how long the camera stays on a drop view before returning home, for the whole set; the keyframes can still be moved in Resolve afterwards. The audio is a low-quality analysis copy.</p>
-<table><thead><tr><th>Drop</th><th>Breakdown before</th><th>Bass rise</th><th>Sub-bass rise</th><th>Accept</th><th>View</th></tr></thead><tbody id="list"></tbody></table>
+<div class="legend" aria-label="What the lines mean"><span><i class="blue"></i>bass level</span><span><i class="grey"></i>slow average</span>
+<span><i></i>real drop</span><span><i class="no"></i>not a drop</span><span><i class="todo"></i>to review</span><span><i class="mv"></i>camera move</span></div>
+<details id="help" open><summary>How to use this page</summary><div class="help">
+<div><h3>Listening</h3><ul>
+<li>Click a drop's time to hear it from 8 seconds before.</li>
+<li>Click anywhere on the curves to play from there.</li>
+<li><kbd>Space</kbd> plays and pauses.</li></ul>
+<h3>Marking drops</h3><ul>
+<li><kbd>Y</kbd> real drop, <kbd>N</kbd> not a drop. They mark the drop nearest to where you're listening.</li>
+<li><kbd>↓</kbd> <kbd>↑</kbd> next and previous, <kbd>U</kbd> next one to review, <kbd>P</kbd> replay.</li>
+<li><kbd>A</kbd> adds a drop the finder missed, where you're listening.</li></ul></div>
+<div><h3>Camera moves</h3><ul>
+<li><kbd>M</kbd> turns the camera where you're listening, like a drop, for a moment that isn't one.</li>
+<li>Camera moves are never used to judge or improve the drop finder. Remove one with its Remove button.</li></ul>
+<h3>Views and hold</h3><ul>
+<li><b>View</b> is where the camera goes: A is the DJ (home), B the crowd. Tick C to H under Views on for more.</li>
+<li><b>Rotation</b> lets the effect take turns through its Drop Views. Keys <kbd>1</kbd>–<kbd>8</kbd> choose A to H, <kbd>0</kbd> Rotation.</li>
+<li><b>Hold</b> is how many seconds the camera stays before turning back, for the whole set.</li></ul></div>
+<div><h3>Reading the curves</h3><ul>
+<li>Blue is the bass level against the typical level nearby. Grey is its slow 8-second average.</li>
+<li>A drop is when grey dips below the lower dashed line (a breakdown) and blue then jumps above the upper one.</li>
+<li><b>Breakdown before</b> is how long the bass was gone: long, medium or short. None means you added it.</li>
+<li>The audio here is a low-quality copy, for finding drops only.</li></ul></div>
+</div><p id="how" class="note"></p></details>
+<table><thead><tr><th>Drop</th><th>Breakdown before</th><th>Bass rise</th><th>Sub-bass rise</th><th>Real drop?</th><th>View</th></tr></thead><tbody id="list"></tbody></table>
 <div id="rows"></div>
 <dialog id="audiodlg"><form method="dialog" id="audioform">
 <h2>Change the audio to analyze</h2>
@@ -102,7 +155,7 @@ function addRow(d){
   b.textContent=d.time;b.onclick=()=>select(d,true);tr.insertCell().append(b);
   const mv=d.breakdown==='move';
   for(const v of[mv?'camera move':d.breakdown,d.rise==null?'':d.rise+' dB',d.sub_rise==null?'':d.sub_rise+' dB'])tr.insertCell().textContent=v;
-  if(mv){tr.cells[1].className='move';d.pick=document.createElement('span');const rm=document.createElement('button');
+  if(mv){tr.cells[1].className='move';d.pick=document.createElement('span');d.pick.className='movecell';const rm=document.createElement('button');
     rm.textContent='Remove';rm.onclick=()=>removeMove(d);rm.setAttribute('aria-label','Remove the camera move at '+d.time);
     d.pick.append('Camera move ',rm);tr.insertCell().append(d.pick)}
   else{d.pick=picker(()=>d);d.pick.setAttribute('aria-label','Accept '+d.time);tr.insertCell().append(d.pick)}
@@ -199,7 +252,9 @@ $('save').onclick=()=>{const a=document.createElement('a');a.href=URL.createObje
   setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(text());$('copy').textContent='Copied'}catch(e){warn('Copying is blocked in this browser. Use Download instead.')}};
 $('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);$('nextnew').onclick=nextNew;$('add').onclick=addHere;$('addmove').onclick=addMove;$('replay').onclick=()=>select(current,true);
+onkeyup=e=>{if(e.key===' '&&e.target.tagName==='BUTTON'&&!$('audiodlg').open)e.preventDefault()};
 onkeydown=e=>{if($('audiodlg').open)return;if(e.metaKey||e.ctrlKey||e.altKey||e.target===audio||e.target.tagName==='SELECT'||e.target.tagName==='INPUT')return;
+  if(e.key===' '){e.preventDefault();if(audio.paused)audio.play().catch(()=>{});else audio.pause();return}
   if(/^[0-8]$/.test(e.key)){e.preventDefault();setView(current,e.key==='0'?'':LETTERS[+e.key-1]);return}
   const act={y:()=>mark1('yes'),n:()=>mark1('no'),m:addMove,ArrowDown:()=>step(1),ArrowUp:()=>step(-1),p:()=>select(current,true),u:nextNew,a:addHere}[e.key.length===1?e.key.toLowerCase():e.key];
   if(act){e.preventDefault();act()}};
@@ -231,7 +286,9 @@ async function openAudio(){
   const c=AC.current;sourceList(c.file||'t'+c.track);channels(AC.items.find(i=>i.el.checked),c.channel);
   for(const k of document.querySelectorAll('input[name=kind]'))k.checked=k.value===c.kind;
   dlg.showModal()}
-$('chaudio').onclick=openAudio;$('audiocancel').onclick=()=>dlg.close();
+$('chaudio').onclick=openAudio;
+try{if(localStorage.getItem('drops:help')==='closed')$('help').open=false}catch(e){}
+$('help').ontoggle=()=>{try{localStorage.setItem('drops:help',$('help').open?'open':'closed')}catch(e){}};$('audiocancel').onclick=()=>dlg.close();
 $('otherfile').onclick=async()=>{astat.textContent='Choose a file in the window that opened…';
   try{const r=await fetch('choose-audio',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
     const f=await r.json().catch(()=>{throw Error('the file dialog failed')});if(!r.ok)throw Error(f);
