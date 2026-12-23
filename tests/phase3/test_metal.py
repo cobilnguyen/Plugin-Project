@@ -23,7 +23,7 @@ KARTA = Path.home() / ("Library/Application Support/Blackmagic Design/DaVinci Re
 FUSES = [  # (file, params variable, kernel variable, works in Resolve already)
     (ROOT / "tests/phase3/probe/DropReframerProbe.fuse", "ProbeParams", "ProbeKernel", True),
     (KARTA, "KartaVRReframe360Params", "KartaVRReframe360Kernel", True),
-    (ROOT / "resolve/DropReframer.fuse", "DRParams", "DRKernel", False),
+    (ROOT / "Program/resolve/DropReframer.fuse", "DRParams", "DRKernel", False),
     (ROOT / "tests/phase3/load_probe/DropLoadProbe.fuse", "ProbeParams", "ProbeKernel", False),
 ]
 

@@ -22,7 +22,7 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "Program"))
 sys.path.insert(0, str(ROOT / "tests/phase2"))
 from tools import tool  # noqa: E402
 

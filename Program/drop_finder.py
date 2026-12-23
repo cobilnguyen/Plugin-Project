@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Drop Finder: find bass drops in a DJ set and write drops.csv plus a review page.
 
-    .venv/bin/python drop_finder.py ~/Desktop/HeTheySet.mp4
-    .venv/bin/python drop_finder.py set.mp4 --list-audio [--audio mixer.wav]
-    .venv/bin/python drop_finder.py set.mp4 --audio 1:L --kind line
+    .venv/bin/python Program/drop_finder.py ~/Desktop/HeTheySet.mp4
+    .venv/bin/python Program/drop_finder.py set.mp4 --list-audio [--audio mixer.wav]
+    .venv/bin/python Program/drop_finder.py set.mp4 --audio 1:L --kind line
 
 See SPEC.md section 5. Reads audio with afconvert on macOS, PyAV elsewhere.
 """
@@ -121,8 +121,8 @@ def write_page(path, source, wav, rows, display, label):
 
 
 def review_command(source, out):
-    cmd = [paths.venv_python(HERE), HERE / "drop_finder.py", source, "--review"]
-    if out.resolve() != (HERE / "output" / source.stem).resolve():
+    cmd = [paths.venv_python(), HERE / "drop_finder.py", source, "--review"]
+    if out.resolve() != (paths.RESULTS / source.stem).resolve():
         cmd += ["--out", str(out)]
     return paths.command_line(cmd)
 
@@ -517,7 +517,7 @@ def analyze(source, out, audio_spec=None, kind=None, offset=None, force=False, s
 def main():
     p = argparse.ArgumentParser(description="Find bass drops in a DJ set.")
     p.add_argument("source", type=Path, help="video (or audio file)")
-    p.add_argument("-o", "--out", type=Path, help="output folder (default: output/<name>)")
+    p.add_argument("-o", "--out", type=Path, help="output folder (default: Results/<name>)")
     p.add_argument("--audio", help="audio to analyze: N or N:CH for track N of the video, or FILE or FILE:CH "
                    "for a separate file; CH is L, R, mix or a number (default: track 1, mixed)")
     p.add_argument("--kind", choices=audio.KINDS, help="kind of sound: line (mixer), room (camera or mic) or "
@@ -536,7 +536,7 @@ def main():
     source = a.source.expanduser().resolve()
     if not source.is_file():
         p.error(f"no such file: {source}")
-    out = (a.out or HERE / "output" / source.stem).expanduser().resolve()
+    out = (a.out or paths.RESULTS / source.stem).expanduser().resolve()
     table = out / "drops.csv"
     try:
         if a.list_audio:

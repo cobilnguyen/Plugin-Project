@@ -1,10 +1,10 @@
 """Install or uninstall 360 Drop Reframer (see INSTALL.md).
 
-    python3 install.py              macOS
-    py install.py                   Windows
+    python3 Program/install.py      macOS (or double-click Mac/1. Install)
+    py Program\install.py           Windows (or double-click Windows\1. Install)
     ... install.py --uninstall      remove what install.py added
 
-Installing makes .venv in this folder with the Python running this script, installs
+Installing makes .venv in the tool's folder with the Python running this script, installs
 requirements.txt into it, and copies the DropReframer effect into DaVinci Resolve's Fusion
 folder. Run it again to update after getting a new version. Quit Resolve first.
 """
@@ -47,10 +47,10 @@ def install_python():
     py = paths.venv_python()
     if py.exists() and subprocess.run([str(py), "-c", "pass"]).returncode != 0:
         print("The existing .venv doesn't run; making it again.")
-        shutil.rmtree(HERE / ".venv")
+        shutil.rmtree(paths.ROOT / ".venv")
     if not py.exists():
         print(f"Making .venv with Python {sys.version.split()[0]} ({sys.executable})")
-        if run([sys.executable, "-m", "venv", HERE / ".venv"]).returncode:
+        if run([sys.executable, "-m", "venv", paths.ROOT / ".venv"]).returncode:
             fail("couldn't make .venv (see above)")
     print("Installing packages (numpy" + ("" if paths.MAC else ", av") + ")")
     run([py, "-m", "pip", "install", "--quiet", "--upgrade", "pip"])
@@ -83,14 +83,14 @@ def install_resolve(fusion):
 
 def uninstall(fusion, yes):
     targets = [fusion / sub / src.name for src, sub in FILES]
-    venv, cache = HERE / ".venv", paths.CACHE
+    venv, cache = paths.ROOT / ".venv", paths.CACHE
     print("This removes:")
     for t in targets:
         print(f"  {t}" + ("" if t.exists() else "  (not there)"))
     print(f"  {venv}  (the tool's Python)")
     size = sum(f.stat().st_size for f in cache.rglob("*") if f.is_file()) if cache.exists() else 0
     print(f"  {cache}  (audio cache, {size / 1e6:.0f} MB)")
-    print(f"It keeps this folder, your results in {HERE / 'output'}, and any other effects.")
+    print(f"It keeps the tool's folder, your results in {paths.RESULTS}, and any other effects.")
     if not yes and input("Remove? [y/N] ").strip().lower() != "y":
         print("Nothing removed.")
         return
@@ -104,7 +104,7 @@ def uninstall(fusion, yes):
     for d in (venv, cache):
         if d.exists():
             shutil.rmtree(d)
-    print("Removed. Delete this folder too if you don't need the tool any more.")
+    print("Removed. Delete the tool's folder too if you don't need the tool any more.")
 
 
 def main():
@@ -133,11 +133,13 @@ def main():
     if not a.no_resolve:
         print("2. DaVinci Resolve effect")
         install_resolve(fusion)
-    py = paths.command_line([paths.venv_python().relative_to(HERE)])
-    print(f"\nInstalled. In this folder ({HERE}):\n"
-          f"  {py} drop_finder.py <video>            find drops\n"
-          f"  {py} drop_finder.py <video> --review   review them in the browser\n"
-          f"  {py} make_drops.py <video>             write the .drops file for Load Drops\n"
+    py = paths.command_line([paths.venv_python().relative_to(paths.ROOT)])
+    folder = "Mac" if paths.MAC else "Windows"
+    print(f"\nInstalled. To use it, double-click 2. Find Drops in the {folder} folder.\n"
+          f"Or in a terminal, in {paths.ROOT}:\n"
+          f"  {py} Program/drop_finder.py <video>            find drops\n"
+          f"  {py} Program/drop_finder.py <video> --review   review them in the browser\n"
+          f"  {py} Program/make_drops.py <video>             write the .drops file for Load Drops\n"
           "Then in Resolve, find DropReframer under Effects in the Edit page Effects panel (see INSTALL.md).")
 
 

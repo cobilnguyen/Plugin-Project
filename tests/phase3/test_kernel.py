@@ -17,7 +17,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-OURS = ROOT / "resolve" / "DropReframer.fuse"
+OURS = ROOT / "Program" / "resolve" / "DropReframer.fuse"
 KARTA = Path.home() / ("Library/Application Support/Blackmagic Design/DaVinci Resolve/Fusion/"
                        "Fuses/Kartaverse/KartaVR/Warp/kvrReframe360Ultra.fuse")
 LUA = "/opt/homebrew/bin/lua"
@@ -85,7 +85,7 @@ def device_code(path, kernel_var):
 
 
 def lua_rotations(views):
-    script = 'FuRegisterClass=function() end CT_Tool=0 dofile("resolve/DropReframer.fuse")\n'
+    script = 'FuRegisterClass=function() end CT_Tool=0 dofile("Program/resolve/DropReframer.fuse")\n'
     for yaw, pitch, roll in views:
         script += f'print(table.concat(DR_rotation({yaw!r},{pitch!r},{roll!r}), " "))\n'
     out = subprocess.run([LUA, "-"], input=script, text=True, capture_output=True, cwd=ROOT, check=True)

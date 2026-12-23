@@ -2,7 +2,7 @@
 -- Run from the project folder: /opt/homebrew/bin/lua tests/phase3/test_load_drops.lua
 FuRegisterClass = function() end
 CT_Tool = 0
-dofile("resolve/DropReframer.fuse")
+dofile("Program/resolve/DropReframer.fuse")
 
 local failed, passed = 0, 0
 local function check(name, cond, detail)

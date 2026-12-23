@@ -13,7 +13,7 @@ from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Program"))
 import audio  # noqa: E402
 import drop_finder as df  # noqa: E402
 from detectors import bass_rms as bd  # noqa: E402

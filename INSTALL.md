@@ -29,13 +29,22 @@ please report what happened.
 3. Rename the folder to `360 Drop Reframer`, and move it somewhere it can stay, such as your
    Documents folder. Do this before installing.
 
-Inside the folder are the files you'll double-click:
+Inside the folder:
 
-| Mac | Windows | What it does |
-|---|---|---|
-| Install (Mac) | Install (Windows) | Sets everything up. Once, and again after an update. |
-| Find Drops (Mac) | Find Drops (Windows) | Finds the drops in a set and opens the review page. |
-| Make Drops File (Mac) | Make Drops File (Windows) | Makes the file the Resolve effect reads. |
+| Folder | What's in it |
+|---|---|
+| **Mac** | The files to double-click on a Mac |
+| **Windows** | The files to double-click on Windows |
+| **Results** | Your results, one folder per video. It appears the first time you use the tool. |
+| **Program** | The tool itself. You don't need to open it. |
+
+Open the folder for your computer. It has three files, numbered in the order you use them:
+
+| File | What it does |
+|---|---|
+| **1. Install** | Sets everything up. Once, and again after an update. |
+| **2. Find Drops** | Finds the drops in a set and opens the review page. |
+| **3. Make Drops File** | Makes the file the Resolve effect reads. |
 
 ## 2. Install
 
@@ -43,32 +52,32 @@ Inside the folder are the files you'll double-click:
 
 ### Mac
 
-1. Double-click **Install (Mac)**.
+1. Open the **Mac** folder and double-click **1. Install**.
 2. The first time, macOS blocks it, because it was downloaded from the internet and isn't from
    the App Store. A message says Apple couldn't check it. Click **Done**, then:
    - open **System Settings > Privacy & Security**;
-   - scroll down to the message about "Install (Mac)" and click **Open Anyway**;
+   - scroll down to the message about "1. Install" and click **Open Anyway**;
    - enter your password if asked, then click **Open Anyway** again.
 
    You only do this once. Install unblocks the other files in the folder.
 3. A Terminal window opens and shows what it's doing. If macOS asks whether Terminal may access
    a folder, such as Documents, click **Allow**. If this is the first time this Mac needs
    Apple's developer tools, a window asks to install them. Click **Install**, wait for it to
-   finish (a few minutes), then double-click **Install (Mac)** again.
+   finish (a few minutes), then double-click **1. Install** again.
 4. When it says **Installed**, press Return to close the window.
 
 ### Windows
 
-1. Double-click **Install (Windows)**.
+1. Open the **Windows** folder and double-click **1. Install**.
 2. If Windows says "Windows protected your PC", click **More info**, then **Run anyway**.
 3. If Python isn't installed, the window offers to install it. Press **Y**. When Python is
-   installed, close the window and double-click **Install (Windows)** again. If it can't install
+   installed, close the window and double-click **1. Install** again. If it can't install
    Python itself, it opens python.org: download the installer, run it, then double-click
-   **Install (Windows)** again.
+   **1. Install** again.
 4. When it says **Installed**, press any key to close the window.
 
 The installer gets two small packages the Drop Finder needs and puts them inside the tool's
-folder. It also copies the DropReframer effect into Resolve. Nothing else on your computer is
+folder (in a hidden folder called `.venv`). It also copies the DropReframer effect into Resolve. Nothing else on your computer is
 changed.
 
 ## 3. Use it for a set
@@ -83,13 +92,13 @@ Finder will notice it.
 
 ### Step 2: Find the drops
 
-1. Double-click **Find Drops**.
+1. Double-click **2. Find Drops**.
 2. A window opens for choosing the video. It may be hidden behind the other windows. Choose the
    set's video and click **Open**.
 3. Wait while it listens to the set. The first time can take a minute or two for a long set.
 4. The review page opens in your web browser.
 
-Leave the Find Drops window open while you review. The review page needs it.
+Leave the 2. Find Drops window open while you review. The review page needs it.
 
 ### Step 3: Review the drops
 
@@ -114,14 +123,14 @@ file…**. Then say what kind of sound it is:
 
 Click **Analyze**. The drops are found again, and your choices are kept.
 
-When you've finished, close the review page and the Find Drops window.
+When you've finished, close the review page and the 2. Find Drops window.
 
 ### Step 4: Make the drops file
 
-1. Double-click **Make Drops File**.
+1. Double-click **3. Make Drops File**.
 2. It asks if it's for the video you just reviewed. Press **Return** for yes.
 3. A Finder or File Explorer window opens with the new file selected. It ends in `.drops`, and
-   it's in the tool's `output` folder.
+   it's in the **Results** folder, in a folder named after the video.
 
 ### Step 5: Put the effect on the video in Resolve
 
@@ -153,36 +162,36 @@ frame out of it.
 - The effect must go on the **uncut** clip, on a 3840 x 2160 timeline with "Stretch frame to all
   corners". A smaller timeline gives a softer picture.
 - If **Status** warns about the frame rate, set the timeline's frame rate to the video's.
-- To change your choices later, double-click **Find Drops** and choose the same video. The review
+- To change your choices later, double-click **2. Find Drops** and choose the same video. The review
   page opens with everything you chose before. Then make the drops file again and click
   **Load Drops** again. The views you aimed stay as they are.
-- Your results are kept in the `output` folder inside the tool's folder.
+- Your results are kept in the **Results** folder.
 
 ## Updating
 
 1. Download the new version as in section 1, and unzip it.
-2. Move the `output` folder from your old `360 Drop Reframer` folder into the new one. It holds
-   your results.
-3. Replace the old folder with the new one, then double-click **Install** again.
+2. Move the **Results** folder from your old `360 Drop Reframer` folder into the new one.
+3. Replace the old folder with the new one, then double-click **1. Install** again.
 
 ## Troubleshooting
 
-- **"DaVinci Resolve is open"**: quit Resolve completely, then double-click Install again.
+- **"DaVinci Resolve is open"**: quit Resolve completely, then double-click 1. Install again.
 - **DropReframer isn't in Resolve's Effects panel**: restart Resolve. If it's still missing,
-  double-click Install again with Resolve closed.
+  double-click 1. Install again with Resolve closed.
 - **The window for choosing the video doesn't appear**: look behind your other windows. If it
-  never appears, drag the video file into the Find Drops window and press Return.
-- **"isn't installed yet"**: double-click Install first.
+  never appears, drag the video file into the 2. Find Drops window and press Return.
+- **"isn't installed yet"**: double-click 1. Install first.
 - **The installer says it couldn't install the packages**: check the internet connection and
-  double-click Install again.
+  double-click 1. Install again.
 - **A Mac says the file "can't be opened"**: see Install, Mac, step 2.
 
 ## Uninstalling
 
 Quit Resolve. Open a terminal in the tool's folder (see "Where to run commands" below), then run
-`python3 install.py --uninstall` on a Mac or `py install.py --uninstall` on Windows. It asks
+`python3 Program/install.py --uninstall` on a Mac or `py Program\install.py --uninstall` on
+Windows. It asks
 before removing the effect from Resolve and the tool's packages and cache. Your results in
-`output` are kept. Then delete the folder if you don't need it.
+**Results** are kept. Then delete the folder if you don't need it.
 
 ---
 
@@ -193,7 +202,8 @@ Everything above can also be done with commands. You can also get the tool with
 
 ### Where to run commands
 
-Run commands in a terminal opened in the tool's folder:
+Run commands in a terminal opened in the tool's folder (the one holding Mac, Windows and
+Program):
 
 - **Mac:** in Terminal, type `cd ` (with a space), drag the folder into the window and press
   Return.
@@ -206,15 +216,15 @@ Run commands in a terminal opened in the tool's folder:
 
 | Command | What it does |
 |---|---|
-| `python3 install.py` (Mac), `py install.py` (Windows) | Install or update. `--uninstall` removes the effect, `.venv` and the cache. `--no-resolve` sets up Python only. `--resolve-dir DIR` names Resolve's Fusion folder if it isn't in the usual place. |
-| `PY drop_finder.py VIDEO` | Find the drops. Results go to `output/<video name>/`. |
-| `PY drop_finder.py VIDEO --review` | Serve the review page at `http://localhost:8360`. Ctrl-C stops it. |
-| `PY drop_finder.py VIDEO --list-audio` | List the video's audio tracks and channels, with short samples. |
-| `PY drop_finder.py VIDEO --audio 2:L` | Analyze track 2, left channel. `--audio mixer.wav` analyzes a separate file, synced automatically (or give `--offset SECONDS`). `--kind room` or `--kind mixed` sets the kind of sound; line is the default. |
-| `PY make_drops.py VIDEO` | Write `output/<name>/<name>.drops`. `--hold SECONDS` overrides the page's hold. `--fps 30000/1001` sets the timeline frame rate if it differs from the video's. |
-| `PY launcher.py find` and `PY launcher.py make` | What the double-click files run. |
-| `PY drop_finder.py VIDEO --add-to-evaluation` | Save a reviewed set as test data. |
-| `PY evaluation/evaluate.py [--explain]` | Measure the detector against the saved test sets. |
+| `python3 Program/install.py` (Mac), `py Program\install.py` (Windows) | Install or update. `--uninstall` removes the effect, `.venv` and the cache. `--no-resolve` sets up Python only. `--resolve-dir DIR` names Resolve's Fusion folder if it isn't in the usual place. |
+| `PY Program/drop_finder.py VIDEO` | Find the drops. Results go to `Results/<video name>/`. |
+| `PY Program/drop_finder.py VIDEO --review` | Serve the review page at `http://localhost:8360`. Ctrl-C stops it. |
+| `PY Program/drop_finder.py VIDEO --list-audio` | List the video's audio tracks and channels, with short samples. |
+| `PY Program/drop_finder.py VIDEO --audio 2:L` | Analyze track 2, left channel. `--audio mixer.wav` analyzes a separate file, synced automatically (or give `--offset SECONDS`). `--kind room` or `--kind mixed` sets the kind of sound; line is the default. |
+| `PY Program/make_drops.py VIDEO` | Write `Results/<name>/<name>.drops`. `--hold SECONDS` overrides the page's hold. `--fps 30000/1001` sets the timeline frame rate if it differs from the video's. |
+| `PY Program/launcher.py find` and `PY Program/launcher.py make` | What the double-click files run. |
+| `PY Program/drop_finder.py VIDEO --add-to-evaluation` | Save a reviewed set as test data. |
+| `PY Program/evaluation/evaluate.py [--explain]` | Measure the detector against the saved test sets. |
 
 ### Where things are
 

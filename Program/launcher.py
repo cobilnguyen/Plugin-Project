@@ -1,10 +1,10 @@
-"""What the double-click files run (Find Drops, Make Drops File), so nothing has to be typed.
+"""What the double-click files in Mac/ and Windows/ run (2. Find Drops, 3. Make Drops File), so nothing has to be typed.
 
-    .venv/bin/python launcher.py find [video] [--no-browser]
-    .venv/bin/python launcher.py make [video]
+    .venv/bin/python Program/launcher.py find [video] [--no-browser]
+    .venv/bin/python Program/launcher.py make [video]
 
 Without a video, the system's Open dialog asks for one. The last video used is remembered in
-output/last-video.txt.
+Results/last-video.txt.
 """
 import argparse
 import subprocess
@@ -16,7 +16,7 @@ from pathlib import Path
 import paths
 
 HERE = paths.HERE
-LAST = HERE / "output" / "last-video.txt"
+LAST = paths.RESULTS / "last-video.txt"
 VIDEO_TYPES = {".mp4", ".mov", ".m4v", ".mkv", ".insv", ".360"}
 
 
@@ -62,7 +62,7 @@ def find(video, browser=True):
     import drop_finder as df
     video = video or ask_video("Choose the 360 video of the set")
     remember(video)
-    out = HERE / "output" / video.stem
+    out = paths.RESULTS / video.stem
     say(f"\nVideo: {video}")
     try:
         if (out / "drops.csv").exists() and (out / "settings.json").exists() and (out / "review.html").exists():
@@ -84,7 +84,7 @@ def find(video, browser=True):
     def opened(url):
         say("\nThe review page is opening in your browser. If it doesn't, open this address: " + url)
         say("Your choices are saved as you make them.")
-        say("When you've finished reviewing, close this window, then double-click Make Drops File.")
+        say("When you've finished reviewing, close this window, then double-click 3. Make Drops File.")
         if browser:
             threading.Timer(0.3, webbrowser.open, [url]).start()
 
@@ -105,9 +105,9 @@ def make(given):
             video = None
     video = video or ask_video("Choose the video to make the drops file for")
     remember(video)
-    out = HERE / "output" / video.stem
+    out = paths.RESULTS / video.stem
     if not (out / "drops.csv").exists():
-        sys.exit(f"\n{video.name} hasn't been analyzed yet. Double-click Find Drops first.")
+        sys.exit(f"\n{video.name} hasn't been analyzed yet. Double-click 2. Find Drops first.")
     r = subprocess.run([sys.executable, str(HERE / "make_drops.py"), str(video)])
     if r.returncode:
         sys.exit(r.returncode)

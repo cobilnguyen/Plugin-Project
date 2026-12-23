@@ -1,8 +1,8 @@
 """Measure the drop detector against every set you have reviewed.
 
-    .venv/bin/python evaluation/evaluate.py                     # current settings
-    .venv/bin/python evaluation/evaluate.py --settings my.json  # try changed settings
-    .venv/bin/python evaluation/evaluate.py --explain           # why each missed drop was missed
+    .venv/bin/python Program/evaluation/evaluate.py                     # current settings
+    .venv/bin/python Program/evaluation/evaluate.py --settings my.json  # try changed settings
+    .venv/bin/python Program/evaluation/evaluate.py --explain           # why each missed drop was missed
 
 Sets are listed in evaluation/sets.json. Each one pairs a video with a reviewed
 drops.csv in evaluation/sets/: yes is a real drop, no is a false one, and rows you

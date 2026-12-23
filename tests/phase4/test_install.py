@@ -56,9 +56,9 @@ def main():
                                   text=True, **kw)
 
         if os.name != "nt":
-            r = run("sh", "Find Drops (Mac).command", input="\n")
+            r = run("sh", "Mac/2. Find Drops.command", input="\n")
             check("isn't installed yet" in r.stdout, "Find Drops before installing says to install first")
-        r = run(a.python, "install.py", "--resolve-dir", fusion)
+        r = run(a.python, "Program/install.py", "--resolve-dir", fusion)
         print("      " + "\n      ".join(l for l in r.stdout.splitlines() if "numpy" in l and "|" in l))
         if not check(r.returncode == 0, f"install.py with {a.python}"):
             print(r.stdout[-2000:], r.stderr[-2000:])
@@ -67,11 +67,11 @@ def main():
         check((fusion / "Templates/Edit/Effects/DropReframer/DropReframer.setting").is_file(), "effect copied")
         py = tool / (".venv/Scripts/python.exe" if os.name == "nt" else ".venv/bin/python")
 
-        r = run(py, "drop_finder.py", video)
-        out = tool / "output" / video.stem
+        r = run(py, "Program/drop_finder.py", video)
+        out = tool / "Results" / video.stem
         check(r.returncode == 0 and (out / "drops.csv").is_file(), "drop_finder.py: " + (r.stdout.strip().splitlines() or ["?"])[-1])
 
-        srv = subprocess.Popen([str(py), "drop_finder.py", str(video), "--review", "--port", "8379"],
+        srv = subprocess.Popen([str(py), "Program/drop_finder.py", str(video), "--review", "--port", "8379"],
                                cwd=tool, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         page = ""
         for _ in range(50):
@@ -84,12 +84,12 @@ def main():
         srv.wait()
         check("<title>Drops:" in page, "review page served")
 
-        r = run(py, "make_drops.py", video)
+        r = run(py, "Program/make_drops.py", video)
         check(r.returncode == 0 and (out / f"{video.stem}.drops").is_file(), "make_drops.py: " + (r.stdout.strip().splitlines() or ["?"])[0])
 
         # The double-click steps, given the video so no Open dialog is needed.
         shutil.rmtree(out)
-        srv = subprocess.Popen([str(py), "launcher.py", "find", str(video), "--no-browser"], cwd=tool, env=env,
+        srv = subprocess.Popen([str(py), "Program/launcher.py", "find", str(video), "--no-browser"], cwd=tool, env=env,
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         page = ""
         for _ in range(300):
@@ -102,14 +102,14 @@ def main():
         said = srv.communicate()[0]
         check("<title>Drops:" in page and "review page is opening" in said and (out / "drops.csv").is_file(),
               "launcher find: analyzed and served the review page")
-        check((tool / "output/last-video.txt").read_text().strip() == str(video), "launcher remembers the video")
-        r = run(py, "launcher.py", "make", video)
+        check((tool / "Results/last-video.txt").read_text().strip() == str(video), "launcher remembers the video")
+        r = run(py, "Program/launcher.py", "make", video)
         check(r.returncode == 0 and (out / f"{video.stem}.drops").is_file() and "The drops file is" in r.stdout,
               "launcher make: wrote the drops file")
 
         keep = fusion / "Templates/Edit/Effects/DropReframer/Other.setting"
         keep.write_text("other effect")
-        r = run(a.python, "install.py", "--uninstall", "--yes", "--resolve-dir", fusion)
+        r = run(a.python, "Program/install.py", "--uninstall", "--yes", "--resolve-dir", fusion)
         check(r.returncode == 0, "install.py --uninstall")
         check(not (fusion / "Fuses/DropReframer").exists(), "Fuse and its empty folder removed")
         check(keep.exists() and not (keep.parent / "DropReframer.setting").exists(), "effect removed, other effect kept")

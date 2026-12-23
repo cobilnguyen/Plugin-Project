@@ -12,7 +12,7 @@ from fractions import Fraction as F
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "Program"))
 import effect_setting  # noqa: E402
 import keyframes  # noqa: E402
 
@@ -37,7 +37,7 @@ def one(t, h=None):
 
 
 # --- Controls in the .setting match the Fuse ---
-fuse = (ROOT / "resolve/DropReframer.fuse").read_text()
+fuse = (ROOT / "Program/resolve/DropReframer.fuse").read_text()
 ids = re.findall(r'AddInput\([^,]+,\s*"(\w+)"', fuse)
 ids += [f"{l}{c}" for l in effect_setting.LETTERS for c in ("FieldOfView", "Pitch", "Yaw", "Roll")
         if f'l .. "{c}"' in fuse]
@@ -145,7 +145,7 @@ with tempfile.TemporaryDirectory() as tmp:
                                        "00:01:30.000,short,no,,\n00:05:00.000,long,yes,5,\n")
 
         def run(*extra):
-            return subprocess.run([sys.executable, str(ROOT / "make_drops.py"), str(VIDEO), "--out", str(out),
+            return subprocess.run([sys.executable, str(ROOT / "Program" / "make_drops.py"), str(VIDEO), "--out", str(out),
                                    *extra], capture_output=True, text=True)
 
         r = run()

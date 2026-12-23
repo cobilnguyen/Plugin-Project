@@ -6,7 +6,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parent  # the Program folder
+ROOT = HERE.parent  # the tool's folder: Mac, Windows, Results, Program, .venv
+RESULTS = ROOT / "Results"  # one folder per video
 WINDOWS = os.name == "nt"
 MAC = sys.platform == "darwin"
 
@@ -21,7 +23,7 @@ else:
 """Extracted and prepared audio, a few hundred MB per set."""
 
 
-def venv_python(root=HERE):
+def venv_python(root=ROOT):
     """The tool's own Python, inside .venv."""
     return root / ".venv" / ("Scripts/python.exe" if WINDOWS else "bin/python")
 

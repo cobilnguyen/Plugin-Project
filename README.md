@@ -12,6 +12,7 @@ Works with DaVinci Resolve 21.2, free edition included, on macOS and Windows. Wi
 tested.
 
 **[Download it here](https://github.com/cobilnguyen/Plugin-Project/archive/refs/heads/main.zip)**, no GitHub account needed. Then follow
-[INSTALL.md](INSTALL.md): you install and use it by double-clicking, without typing commands.
+[INSTALL.md](INSTALL.md): you install and use it by double-clicking the numbered files in the
+**Mac** or **Windows** folder, without typing commands.
 
 Free software under the LGPL 3.0 ([LICENSE](LICENSE)). Credits are in [CREDITS.md](CREDITS.md).

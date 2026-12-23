@@ -7,7 +7,7 @@ Copyright (C) 2026 Cobi Nguyen
 
 ## Acknowledgements
 
-The reframing effect (`resolve/DropReframer.fuse`) was written from scratch. Its controls and
+The reframing effect (`Program/resolve/DropReframer.fuse`) was written from scratch. Its controls and
 picture follow the conventions of **Reframe360 Ultra** in KartaVR, and its output is checked
 against it, so values copied from KartaVR give the same picture. With thanks to the authors of
 Reframe360 and KartaVR:

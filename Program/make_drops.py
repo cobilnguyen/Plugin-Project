@@ -1,9 +1,9 @@
 """make_drops: turn a reviewed drops.csv into the drops file the DropReframer effect loads.
 
-    .venv/bin/python make_drops.py ~/Desktop/HeTheySet.mp4 [--hold 15] [--duration 0.5]
+    .venv/bin/python Program/make_drops.py ~/Desktop/HeTheySet.mp4 [--hold 15] [--duration 0.5]
                                     [--min-home 2] [--fps 30000/1001]
 
-Reads output/<video name>/drops.csv (rows with accept=yes; a row's hold column overrides
+Reads Results/<video name>/drops.csv (rows with accept=yes; a row's hold column overrides
 --hold) and the video's exact frame rate, and writes "<video name>.drops" and keyframes.csv
 next to drops.csv. In Resolve, drag DropReframer onto the untrimmed clip, choose the .drops
 file under Drop File and click Load Drops. One effect serves every set.
@@ -16,6 +16,7 @@ from pathlib import Path
 
 import effect_setting
 import keyframes
+import paths
 
 HERE = Path(__file__).resolve().parent
 FORMAT = "DropReframer drops 1"
@@ -91,7 +92,7 @@ def main():
     p.add_argument("--duration", type=float, default=0.5, help="seconds each move takes; 0 makes a cut (default 0.5)")
     p.add_argument("--min-home", type=float, default=2, help="shortest time at home between drops (default 2)")
     p.add_argument("--fps", help="timeline frame rate, only if it differs from the clip's (e.g. 30000/1001)")
-    p.add_argument("--out", type=Path, help="folder holding drops.csv (default output/<video name>)")
+    p.add_argument("--out", type=Path, help="folder holding drops.csv (default Results/<video name>)")
     a = p.parse_args()
     for name in ("hold", "duration", "min_home"):
         if getattr(a, name) is not None and getattr(a, name) < 0:
@@ -100,7 +101,7 @@ def main():
     source = a.source.expanduser().resolve()
     if not source.is_file():
         p.error(f"no such file: {source}")
-    out = (a.out or HERE / "output" / source.stem).expanduser().resolve()
+    out = (a.out or paths.RESULTS / source.stem).expanduser().resolve()
     table = out / "drops.csv"
     if not table.is_file():
         p.error(f"no drops.csv in {out}: run drop_finder.py on the video and review it first")
