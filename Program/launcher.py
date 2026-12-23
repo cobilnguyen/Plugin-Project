@@ -65,13 +65,9 @@ def find(video, browser=True):
     out = paths.RESULTS / video.stem
     say(f"\nVideo: {video}")
     try:
-        if (out / "drops.csv").exists() and (out / "settings.json").exists() and (out / "review.html").exists():
-            say("This video was analyzed before. Opening its review page with your earlier choices.")
-            import json
-            info = json.loads((out / "settings.json").read_text(encoding="utf-8")).get("audio", {})
-            sync = info.get("sync", {})
-            offset = sync.get("offset") if sync.get("mode") == "given offset" else None
-            wav, _ = audio.prepare(audio.parse(info.get("spec"), video), video, offset)
+        if (out / "drops.csv").exists() and (out / "settings.json").exists():
+            say("This video was analyzed before. Opening its review page with your earlier choices...")
+            wav = df.reopen(video, out)
         else:
             say("Finding the drops. The first time, reading the audio takes a minute or two...")
             result = df.analyze(video, out)

@@ -10,6 +10,7 @@ only read), then install.py --uninstall, checking each step.
 """
 import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -27,6 +28,29 @@ def check(ok, text):
     if not ok:
         failures.append(text)
     return ok
+
+
+def served(args, cwd, env):
+    """Run a command that serves the review page; return (page, everything it printed). Reads the
+    address it prints, since 8360 may already be taken (another review page open)."""
+    srv = subprocess.Popen([str(a) for a in args], cwd=cwd, env=env, stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, text=True)
+    said, url = [], None
+    for line in srv.stdout:
+        said.append(line)
+        m = re.search(r"Review page: (http://localhost:\d+)", line)
+        if m:
+            url = m[1]
+            break
+    page = ""
+    for _ in range(50):
+        try:
+            page = urllib.request.urlopen(url, timeout=2).read().decode() if url else ""
+            break
+        except OSError:
+            time.sleep(0.2)
+    srv.terminate()
+    return page, "".join(said) + srv.communicate()[0]
 
 
 def main():
@@ -89,23 +113,21 @@ def main():
 
         # The double-click steps, given the video so no Open dialog is needed.
         shutil.rmtree(out)
-        srv = subprocess.Popen([str(py), "Program/launcher.py", "find", str(video), "--no-browser"], cwd=tool, env=env,
-                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        page = ""
-        for _ in range(300):
-            try:
-                page = urllib.request.urlopen("http://127.0.0.1:8360", timeout=1).read().decode()
-                break
-            except OSError:
-                time.sleep(0.2)
-        srv.terminate()
-        said = srv.communicate()[0]
+        page, said = served([py, "Program/launcher.py", "find", video, "--no-browser"], tool, env)
         check("<title>Drops:" in page and "review page is opening" in said and (out / "drops.csv").is_file(),
               "launcher find: analyzed and served the review page")
         check((tool / "Results/last-video.txt").read_text().strip() == str(video), "launcher remembers the video")
         r = run(py, "Program/launcher.py", "make", video)
         check(r.returncode == 0 and (out / f"{video.stem}.drops").is_file() and "The drops file is" in r.stdout,
               "launcher make: wrote the drops file")
+
+        # Reopening after an update: the page is rebuilt from the current template, drops.csv untouched.
+        (out / "review.html").write_text("<title>Drops: old page</title>")
+        before = (out / "drops.csv").read_bytes()
+        page, said = served([py, "Program/launcher.py", "find", video, "--no-browser"], tool, env)
+        check("analyzed before" in said and 'id="addmove"' in page and "old page" not in page
+              and (out / "drops.csv").read_bytes() == before,
+              "reopening rebuilds an old review page and leaves drops.csv as it was")
 
         keep = fusion / "Templates/Edit/Effects/DropReframer/Other.setting"
         keep.write_text("other effect")

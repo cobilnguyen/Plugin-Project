@@ -39,7 +39,7 @@ def seconds_of(text):
     return int(h) * 3600 + int(m) * 60 + float(sec)
 
 
-def merge(drops, earlier):
+def merge(drops, earlier, add=True):
     """Rows for drops.csv. Earlier rows are kept as they are; new drops are added.
 
     A blank accept means "not reviewed yet", and doesn't move the camera. In a first run
@@ -48,7 +48,7 @@ def merge(drops, earlier):
     rows = [dict(r) for r in earlier]
     # Camera moves (accept "move") aren't drops: they don't hide candidates near them.
     old = [seconds_of(r["time"]) for r in earlier if r.get("accept") != "move"]
-    for d in drops:
+    for d in drops if add else []:  # add=False: only fill in breakdown and rises
         if all(abs(d["seconds"] - t) > 2 for t in old):
             sure = d.get("sure") and not earlier
             rows.append({"time": clock(d["seconds"]), "accept": "yes" if sure else "", "hold": "", "view": ""})
@@ -543,6 +543,24 @@ def analyze(source, out, audio_spec=None, kind=None, offset=None, force=False, s
                        + (f", {count['move']} camera moves" if count["move"] else "")}
 
 
+def reopen(source, out):
+    """A set analyzed before, ready to review again: its saved audio choice, and review.html
+    rebuilt from the current page template, so an updated tool shows its updated page.
+    drops.csv is left exactly as it is. Returns the analysis WAV."""
+    table, meta = out / "drops.csv", out / "settings.json"
+    saved = json.loads(meta.read_text(encoding="utf-8"))
+    info = saved.get("audio", {})
+    sync = info.get("sync", {})
+    offset = sync.get("offset") if sync.get("mode") == "given offset" else None
+    wav, now = audio.prepare(audio.parse(info.get("spec"), source), source, offset)
+    kind = saved.get("kind", "line")
+    module, s = detectors.load(kind, meta)
+    drops, display = module.detect(wav, s)
+    rows = merge(drops, read_rows(table), add=False)
+    write_page(out / "review.html", source, wav, rows, display, f"{now['label']} ({kind} audio)")
+    return wav
+
+
 def main():
     p = argparse.ArgumentParser(description="Find bass drops in a DJ set.")
     p.add_argument("source", type=Path, help="video (or audio file)")
@@ -578,12 +596,9 @@ def main():
         if a.add_to_evaluation:
             return print(add_to_evaluation(out, source))
         if a.review:
-            if not (out / "review.html").exists() or not table.exists():
+            if not (out / "settings.json").exists() or not table.exists():
                 p.error("no results yet; run without --review first")
-            saved = json.loads((out / "settings.json").read_text(encoding="utf-8")) if (out / "settings.json").exists() else {}
-            info = saved.get("audio", {})
-            offset = info.get("sync", {}).get("offset") if info.get("sync", {}).get("mode") == "given offset" else None
-            wav, _ = audio.prepare(audio.parse(info.get("spec"), source), source, offset)
+            wav = reopen(source, out)
             return serve(out / "review.html", wav, table, a.port, lambda: add_to_evaluation(out, source),
                          AudioChoices(source, out))
 
