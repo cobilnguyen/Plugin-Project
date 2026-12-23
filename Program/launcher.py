@@ -84,7 +84,8 @@ def find(video, browser=True):
     def opened(url):
         say("\nThe review page is opening in your browser. If it doesn't, open this address: " + url)
         say("Your choices are saved as you make them.")
-        say("When you've finished reviewing, close this window, then double-click 3. Make Drops File.")
+        say("When you've finished reviewing, click this window and press Control-C to stop the review page.\n"
+            "Then double-click 3. Make Drops File.")
         if browser:
             threading.Timer(0.3, webbrowser.open, [url]).start()
 

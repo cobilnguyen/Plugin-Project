@@ -105,15 +105,19 @@ Leave the 2. Find Drops window open while you review. The review page needs it.
 The review page lists every drop it found. For each one, listen and decide if it's a real drop.
 
 - Click a time to hear the drop from 8 seconds before it.
-- Press **Y** for a real drop and **N** for not a drop. **↓** goes to the next one.
-- **Add a drop here** adds a drop it missed, at the point you're listening to.
+- Press **Y** for a real drop and **N** for not a drop. They mark the drop nearest to where
+  you're listening. **↓** goes to the next one.
+- **Add a drop here** (or **A**) adds a drop it missed, at the point you're listening to.
+- **Add a camera move here** (or **M**) turns the camera at that point, like a drop, for a moment
+  that isn't a drop. Camera moves are never used to judge or improve the drop finder. Each one
+  has a **Remove** button in the list.
 - **Hold** is how long the camera stays on the crowd before turning back. 15 seconds is the
   default.
 - **View** chooses where the camera goes for a drop. B is the crowd.
 
 Everything is saved as you go. The page explains the rest of its controls.
 
-**Change audio**, at the top, is for when you'd rather use other audio than the video's own
+The **Change audio** button, at the top next to "Audio analyzed", is for when you'd rather use other audio than the video's own
 sound, for example the mixer recording. Choose it from the list, or click **Choose another
 file…**. Then say what kind of sound it is:
 
@@ -121,9 +125,11 @@ file…**. Then say what kind of sound it is:
 - **Room:** the camera's or a microphone's sound
 - **Mixed:** both together
 
-Click **Analyze**. The drops are found again, and your choices are kept.
+Click **Analyze**, the orange button at the bottom right of that window. The drops are found
+again, and your choices are kept.
 
-When you've finished, close the review page and the 2. Find Drops window.
+When you've finished, close the review page. Then click the 2. Find Drops window, press
+**Control-C** to stop it, and press **Return** to close it.
 
 ### Step 4: Make the drops file
 
@@ -162,16 +168,33 @@ frame out of it.
 - The effect must go on the **uncut** clip, on a 3840 x 2160 timeline with "Stretch frame to all
   corners". A smaller timeline gives a softer picture.
 - If **Status** warns about the frame rate, set the timeline's frame rate to the video's.
-- To change your choices later, double-click **2. Find Drops** and choose the same video. The review
-  page opens with everything you chose before. Then make the drops file again and click
-  **Load Drops** again. The views you aimed stay as they are.
 - Your results are kept in the **Results** folder.
 
-## Updating
+## Changing a set you've already done
+
+You can go back to any set, even after it has keyframes in Resolve, for example to fix a drop,
+add a camera move, change the hold, or switch to a mixer recording.
+
+1. Double-click **2. Find Drops** and choose the same video. The review page opens with all your
+   earlier choices. (It doesn't listen to the set again.)
+2. Make your changes. To use other audio, use **Change audio** (step 3).
+3. Stop the review page (Control-C, then Return) and double-click **3. Make Drops File**. Press
+   Return to use the same video. The drops file is replaced.
+4. In Resolve, select the clip that has DropReframer on it. **Move the playhead once**, then
+   click **Load Drops**. The camera moves are replaced with the new ones, and the views you aimed
+   stay as they are. If you trimmed the clip since, play past a drop or two to check the moves
+   still land on them.
+
+If Drop File in the Inspector still shows the right file, you don't need to choose it again.
+
+## Updating the tool
 
 1. Download the new version as in section 1, and unzip it.
 2. Move the **Results** folder from your old `360 Drop Reframer` folder into the new one.
 3. Replace the old folder with the new one, then double-click **1. Install** again.
+
+Your sets keep working: the next time you open one with **2. Find Drops**, its earlier choices are
+there.
 
 ## Troubleshooting
 

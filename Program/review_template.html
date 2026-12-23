@@ -21,21 +21,21 @@ dialog::backdrop{background:#0006}dialog h2{font-size:16px;margin:0 0 10px}dialo
 dialog legend{font-weight:600;margin-bottom:4px}dialog label{display:block;margin:3px 0}dialog small{color:var(--dim)}
 .buttons{display:flex;gap:10px;justify-content:flex-end;margin-top:8px}.buttons button,#otherfile{color:var(--fg);text-decoration:none;border:1px solid var(--grid);border-radius:6px;padding:4px 14px}
 .buttons button.main{background:var(--drop);color:var(--bg);font-weight:600;border-color:var(--drop)}.buttons button:disabled{opacity:.5;cursor:default}
-#audiohint{color:var(--drop)}#audiostatus{min-height:1.4em}
+#audiohint{color:var(--drop)}#chaudio{color:var(--fg);text-decoration:none;border:1px solid var(--grid);border-radius:6px;padding:2px 10px}.move{color:var(--bass)}#audiostatus{min-height:1.4em}
 </style>
 <header><h1>__NAME__</h1><p>Audio analyzed: __SOURCE__ &nbsp;<button id="chaudio" hidden>Change audio</button> <span id="audiohint"></span></p><audio id="audio" controls preload="metadata"></audio>
 <p id="error" hidden>The audio can't play here. In a terminal, run <code>__COMMAND__</code> and open the address it prints.</p>
 <p id="unsaved" role="alert" hidden></p>
 <div id="bar"><button id="prev">Previous</button><span id="now"></span><span id="nowpick"></span><button id="next">Next</button>
-<button id="nextnew">Next to review</button><button id="replay">Replay</button><button id="add">Add a drop here</button><span id="count"></span><button id="test" hidden>Save as test data</button>
+<button id="nextnew">Next to review</button><button id="replay">Replay</button><button id="add">Add a drop here</button><button id="addmove">Add a camera move here</button><span id="count"></span><button id="test" hidden>Save as test data</button>
 <label>Hold <input id="hold" type="number" min="0" max="3600" step="0.5" style="width:4.5em" aria-label="Hold time in seconds"> s</label>
 <span id="views"></span>
 <span id="file" hidden><button id="save">Download drops.csv</button> &nbsp;<button id="copy">Copy as CSV</button></span></div>
 <canvas id="zoom"></canvas></header>
-<p>Keys: <b>Y</b> yes, <b>N</b> no, <b>↓</b> next, <b>↑</b> previous, <b>U</b> next to review, <b>P</b> replay, <b>A</b> add a drop at the playhead. <span id="how"></span></p>
+<p>Keys: <b>Y</b> yes, <b>N</b> no, <b>↓</b> next, <b>↑</b> previous, <b>U</b> next to review, <b>P</b> replay, <b>A</b> add a drop at the playhead, <b>M</b> add a camera move at the playhead. Y and N mark the drop nearest the playhead. <span id="how"></span></p>
 <p>Click a time to hear a drop from 8 s before it, or click any curve to play from there. The blue curve is fast bass level (RMS) in dB against
 the typical level nearby, and the grey curve is its slow 8 s baseline. A drop needs the grey curve below the lower dashed line (a breakdown) and the blue
-one to jump above the upper line. Solid markers are accepted, dashed ones are not, and dotted ones still need a review. Breakdown before is how long the bass was gone: long, medium or short. None means you added the drop. View is where the camera goes for that drop: one of the views switched on under Views on (A and B always are; tick C to H to use them), or Rotation for the effect's Drop Views. Keys 1 to 8 choose A to H, and 0 chooses Rotation. Hold is how long the camera stays on a drop view before returning home, for the whole set; the keyframes can still be moved in Resolve afterwards. The audio is a low-quality analysis copy.</p>
+one to jump above the upper line. Solid markers are accepted, dashed ones are not, and dotted ones still need a review. Blue dash-dot markers are camera moves: the camera turns there like on a drop, but a camera move isn't a drop, so it is never used to measure or train the drop finder. Breakdown before is how long the bass was gone: long, medium or short. None means you added the drop. View is where the camera goes for that drop: one of the views switched on under Views on (A and B always are; tick C to H to use them), or Rotation for the effect's Drop Views. Keys 1 to 8 choose A to H, and 0 chooses Rotation. Hold is how long the camera stays on a drop view before returning home, for the whole set; the keyframes can still be moved in Resolve afterwards. The audio is a low-quality analysis copy.</p>
 <table><thead><tr><th>Drop</th><th>Breakdown before</th><th>Bass rise</th><th>Sub-bass rise</th><th>Accept</th><th>View</th></tr></thead><tbody id="list"></tbody></table>
 <div id="rows"></div>
 <dialog id="audiodlg"><form method="dialog" id="audioform">
@@ -74,9 +74,9 @@ function draw(c,from,span,grid){
   for(const[data,colour]of[[D.slow,C.fg],[D.curve,C.bass]]){g.strokeStyle=colour;g.lineWidth=1.2;g.beginPath();
   for(let i=Math.max(0,Math.floor(from*HZ));i<Math.min(data.length,(from+span)*HZ);i++)g.lineTo(X((i+.5)/HZ),Y(data[i]));
   g.stroke()}g.strokeStyle=g.fillStyle=C.drop;g.lineWidth=2;
-  for(const d of D.drops)if(d.seconds>=from&&d.seconds<from+span){
-    g.setLineDash(d.accept==='yes'?[]:d.accept?[5,4]:[1,3]);g.beginPath();g.moveTo(X(d.seconds),12);g.lineTo(X(d.seconds),h-14);g.stroke();
-    const s=d.time.slice(0,8),tw=g.measureText(s).width;g.fillText(s,Math.min(X(d.seconds)+3,w-tw),10)}
+  for(const d of D.drops)if(d.seconds>=from&&d.seconds<from+span){const mv=d.breakdown==='move';g.strokeStyle=g.fillStyle=mv?C.bass:C.drop;
+    g.setLineDash(mv?[8,3,2,3]:d.accept==='yes'?[]:d.accept?[5,4]:[1,3]);g.beginPath();g.moveTo(X(d.seconds),12);g.lineTo(X(d.seconds),h-14);g.stroke();
+    const s=d.time.slice(0,8)+(mv?' move':''),tw=g.measureText(s).width;g.fillText(s,Math.min(X(d.seconds)+3,w-tw),10)}
   g.setLineDash([]);const t=audio.currentTime;
   if(t>=from&&t<from+span){g.strokeStyle=C.fg;g.beginPath();g.moveTo(X(t),0);g.lineTo(X(t),h);g.stroke()}
 }
@@ -96,12 +96,16 @@ function viewPicker(get){  // a dropdown of Rotation and the views switched on
   const s=document.createElement('select');s.onchange=()=>{const d=get(),v=s.value;setView(d,v);select(d)};fillViews(s);return s}
 function fillViews(s){s.replaceChildren(...['',...viewsOn].map(v=>{const o=document.createElement('option');o.value=v;o.textContent=v||'Rotation';return o}))}
 function markView(s,d){s.value=d.view||'';s.disabled=!!d.missing}
-function mark(box,d){[...box.children].forEach((b,i)=>{b.setAttribute('aria-pressed',d.accept===(i?'no':'yes'));b.disabled=!!d.missing})}
+function mark(box,d){const mv=d.breakdown==='move';[...box.children].forEach((b,i)=>{b.setAttribute('aria-pressed',!mv&&d.accept===(i?'no':'yes'));b.disabled=!!d.missing||mv})}
 function addRow(d){
   const at=D.drops.indexOf(d),tr=d.row=$('list').insertRow(at),b=document.createElement('button');
   b.textContent=d.time;b.onclick=()=>select(d,true);tr.insertCell().append(b);
-  for(const v of[d.breakdown,d.rise==null?'':d.rise+' dB',d.sub_rise==null?'':d.sub_rise+' dB'])tr.insertCell().textContent=v;
-  d.pick=picker(()=>d);d.pick.setAttribute('aria-label','Accept '+d.time);tr.insertCell().append(d.pick);
+  const mv=d.breakdown==='move';
+  for(const v of[mv?'camera move':d.breakdown,d.rise==null?'':d.rise+' dB',d.sub_rise==null?'':d.sub_rise+' dB'])tr.insertCell().textContent=v;
+  if(mv){tr.cells[1].className='move';d.pick=document.createElement('span');const rm=document.createElement('button');
+    rm.textContent='Remove';rm.onclick=()=>removeMove(d);rm.setAttribute('aria-label','Remove the camera move at '+d.time);
+    d.pick.append('Camera move ',rm);tr.insertCell().append(d.pick)}
+  else{d.pick=picker(()=>d);d.pick.setAttribute('aria-label','Accept '+d.time);tr.insertCell().append(d.pick)}
   d.vpick=viewPicker(()=>d);d.vpick.setAttribute('aria-label','View for '+d.time);tr.insertCell().append(d.vpick)}
 function insert(d){D.drops.push(d);D.drops.sort((a,b)=>a.seconds-b.seconds);addRow(d)}
 D.drops.forEach(addRow);
@@ -122,14 +126,15 @@ function switchView(l,on){
     catch(e){viewsOn=was;refreshViews();warn(`Views on was not saved: ${e.message}`)}})}
 function refreshViews(){for(const d of D.drops)fillViews(d.vpick);fillViews(nowview);drawViews();show()}
 function show(){
-  for(const d of D.drops){mark(d.pick,d);markView(d.vpick,d);d.row.classList.toggle('on',d===current)}
+  for(const d of D.drops){if(d.breakdown!=='move')mark(d.pick,d);markView(d.vpick,d);d.row.classList.toggle('on',d===current)}
   if(current){mark(nowpick,current);markView(nowview,current);$('now').textContent=current.time.slice(0,8)}
-  const n=v=>D.drops.filter(d=>d.accept===v).length;$('count').textContent=`${n('yes')} yes, ${n('no')} no, ${n('')} to review`;all()}
+  const n=v=>D.drops.filter(d=>d.accept===v&&d.breakdown!=='move').length,m=D.drops.filter(d=>d.breakdown==='move').length;
+  $('count').textContent=`${n('yes')} yes, ${n('no')} no, ${n('')} to review`+(m?`, ${m} camera move${m>1?'s':''}`:'');all()}
 function select(d,listen){if(!d)return;current=d;centre=d.seconds;show();
   d.row.style.scrollMarginTop=document.querySelector('header').offsetHeight+'px';d.row.scrollIntoView({block:'nearest'});
   if(listen)play(d.seconds-8)}
 const step=n=>select(D.drops[D.drops.indexOf(current)+n],true);
-const nextNew=()=>{const i=D.drops.indexOf(current),d=[...D.drops.slice(i+1),...D.drops.slice(0,i)].find(d=>!d.accept&&!d.missing);
+const nextNew=()=>{const i=D.drops.indexOf(current),d=[...D.drops.slice(i+1),...D.drops.slice(0,i)].find(d=>!d.accept&&!d.missing&&d.breakdown!=='move');
   d?select(d,true):warn('Nothing left to review.')};
 function addHere(){
   const t=audio.currentTime,close=D.drops.find(d=>Math.abs(d.seconds-t)<1);
@@ -137,6 +142,25 @@ function addHere(){
   const ms=Math.round(t*1000),time=clock(ms/1000)+'.'+String(ms%1000).padStart(3,'0');
   const d={seconds:ms/1000,time,breakdown:'none',accept:'',hold:'',view:'',rise:null,sub_rise:null};
   insert(d);select(d);choose(d,'yes',true)}
+function addMove(){  // a camera move: keyframed like a drop, never counted as one
+  const t=audio.currentTime,close=D.drops.find(d=>Math.abs(d.seconds-t)<1);
+  if(close){select(close);warn(`There is already a ${close.breakdown==='move'?'camera move':'drop'} at ${close.time.slice(0,8)}.`);return}
+  const ms=Math.round(t*1000),time=clock(ms/1000)+'.'+String(ms%1000).padStart(3,'0');
+  const d={seconds:ms/1000,time,breakdown:'move',accept:'',hold:'',view:'',rise:null,sub_rise:null};
+  insert(d);select(d);choose(d,'move',true)}
+function removeMove(d){
+  if(!d||d.breakdown!=='move')return;
+  const gone=()=>{const i=D.drops.indexOf(d);D.drops.splice(i,1);d.row.remove();
+    if(current===d)current=D.drops[Math.min(i,D.drops.length-1)];show()};
+  if(!served){gone();keep();return}
+  queue=queue.then(async()=>{
+    try{const r=await fetch('remove',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({time:d.time})});
+      if(!r.ok)throw Error(await r.text());gone()}
+    catch(e){warn(`The camera move at ${d.time} was not removed: ${e.message}`)}})}
+// Y and N mark the drop nearest the playhead once anything has been played; camera moves are skipped.
+const target=()=>{if(!audio.played.length)return current&&current.breakdown!=='move'?current:null;const t=audio.currentTime;
+  return D.drops.filter(d=>d.breakdown!=='move'&&!d.missing).reduce((a,d)=>!a||Math.abs(d.seconds-t)<Math.abs(a.seconds-t)?d:a,null)};
+const mark1=v=>{const d=target();if(!d)return;select(d);choose(d,v)};
 // Saving: to drops.csv through the review server, or in this browser when opened as a file.
 const KEY='drops:'+D.drops.map(d=>d.time+d.accept).join(),slim=d=>({time:d.time,accept:d.accept,hold:d.hold,view:d.view,breakdown:d.breakdown});
 let queue=Promise.resolve();const unsent=new Set();
@@ -163,7 +187,7 @@ function setView(d,view){
       if(!r.ok)throw Error(await r.text());unsent.delete(d.time);if(!unsent.size)warn('')}
     catch(e){unsent.add(d.time);d.view=was;show();warn(`The view for ${d.time} was not saved: ${e.message}`)}})}
 function choose(d,accept,add=false){
-  if(!d||d.missing||d.accept===accept)return;
+  if(!d||d.missing||d.accept===accept||(d.breakdown==='move')!==(accept==='move'))return;
   const was=d.accept;d.accept=accept;show();
   if(!served){keep();return}
   queue=queue.then(async()=>{  // one at a time, so quick changes are saved in order
@@ -174,10 +198,10 @@ const text=()=>'time,breakdown,accept,hold,view\r\n'+D.drops.map(d=>`${d.time},$
 $('save').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text()],{type:'text/csv'}));a.download='drops.csv';a.click();
   setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(text());$('copy').textContent='Copied'}catch(e){warn('Copying is blocked in this browser. Use Download instead.')}};
-$('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);$('nextnew').onclick=nextNew;$('add').onclick=addHere;$('replay').onclick=()=>select(current,true);
+$('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);$('nextnew').onclick=nextNew;$('add').onclick=addHere;$('addmove').onclick=addMove;$('replay').onclick=()=>select(current,true);
 onkeydown=e=>{if($('audiodlg').open)return;if(e.metaKey||e.ctrlKey||e.altKey||e.target===audio||e.target.tagName==='SELECT'||e.target.tagName==='INPUT')return;
   if(/^[0-8]$/.test(e.key)){e.preventDefault();setView(current,e.key==='0'?'':LETTERS[+e.key-1]);return}
-  const act={y:()=>choose(current,'yes'),n:()=>choose(current,'no'),ArrowDown:()=>step(1),ArrowUp:()=>step(-1),p:()=>select(current,true),u:nextNew,a:addHere}[e.key.length===1?e.key.toLowerCase():e.key];
+  const act={y:()=>mark1('yes'),n:()=>mark1('no'),m:addMove,ArrowDown:()=>step(1),ArrowUp:()=>step(-1),p:()=>select(current,true),u:nextNew,a:addHere}[e.key.length===1?e.key.toLowerCase():e.key];
   if(act){e.preventDefault();act()}};
 $('file').hidden=served;$('test').hidden=!served;
 $('test').onclick=()=>{queue=queue.then(async()=>{  // after any choices still being saved
@@ -242,7 +266,7 @@ async function load(){
 function restore(saved){  // choices made earlier, including drops added by hand
   for(const r of saved){const d=D.drops.find(d=>d.time===r.time);
     if(d){d.accept=r.accept;d.hold=r.hold;d.view=r.view}
-    else insert({...r,seconds:r.time.split(':').reduce((a,b)=>a*60+ +b,0),breakdown:r.breakdown||'none',rise:null,sub_rise:null})}}
+    else insert({...r,seconds:r.time.split(':').reduce((a,b)=>a*60+ +b,0),breakdown:r.accept==='move'?'move':r.breakdown||'none',rise:null,sub_rise:null})}}
 const all=()=>{draw(zoom,centre-30,60,10);for(const[c,t]of rows)draw(c,t,ROW,60)};
 audio.ontimeupdate=()=>{if(Math.abs(audio.currentTime-centre)>30)centre=audio.currentTime;all()};
 audio.onseeked=all;onresize=all;load();

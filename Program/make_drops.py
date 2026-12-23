@@ -3,8 +3,8 @@
     .venv/bin/python Program/make_drops.py ~/Desktop/HeTheySet.mp4 [--hold 15] [--duration 0.5]
                                     [--min-home 2] [--fps 30000/1001]
 
-Reads Results/<video name>/drops.csv (rows with accept=yes; a row's hold column overrides
---hold) and the video's exact frame rate, and writes "<video name>.drops" and keyframes.csv
+Reads Results/<video name>/drops.csv (rows with accept=yes, and camera moves: accept=move; a
+row's hold column overrides --hold) and the video's exact frame rate, and writes "<video name>.drops" and keyframes.csv
 next to drops.csv. In Resolve, drag DropReframer onto the untrimmed clip, choose the .drops
 file under Drop File and click Load Drops. One effect serves every set.
 """
@@ -46,7 +46,7 @@ def read_drops(table, default_hold):
         rows = list(csv.DictReader(f))
     drops = []
     for r in rows:
-        if (r.get("accept") or "").strip().lower() != "yes":
+        if (r.get("accept") or "").strip().lower() not in ("yes", "move"):  # a camera move turns like a drop
             continue
         h = (r.get("hold") or "").strip()
         try:
@@ -164,7 +164,10 @@ def main():
     if switched_on:
         print(f"Views Load Drops switches on: A, B, {', '.join(switched_on)}")
     joined = len(drops) - len(moves)
-    print(f"{len(drops)} accepted drops -> {len(moves)} visits"
+    with open(table, newline="", encoding="utf-8-sig") as f:
+        n_moves = sum((r.get("accept") or "").strip().lower() == "move" for r in csv.DictReader(f))
+    print(f"{len(drops) - n_moves} accepted drops" + (f" and {n_moves} camera moves" if n_moves else "")
+          + f" -> {len(moves)} visits"
           + (f" ({joined} drops came during a hold and extended it)" if joined else "")
           + f", {len(keys)} keyframes at {float(fps):g} fps, hold {hold:g} s"
           + ("" if moves[-1].returns else "; the video ends during the last hold"))

@@ -46,12 +46,16 @@ def merge(drops, earlier):
     the surest drops start as yes. After a review, only the owner's choices count.
     """
     rows = [dict(r) for r in earlier]
-    old = [seconds_of(r["time"]) for r in earlier]
+    # Camera moves (accept "move") aren't drops: they don't hide candidates near them.
+    old = [seconds_of(r["time"]) for r in earlier if r.get("accept") != "move"]
     for d in drops:
         if all(abs(d["seconds"] - t) > 2 for t in old):
             sure = d.get("sure") and not earlier
             rows.append({"time": clock(d["seconds"]), "accept": "yes" if sure else "", "hold": "", "view": ""})
     for r in rows:
+        if r.get("accept") == "move":
+            r["breakdown"], r["rise"], r["sub_rise"] = "move", None, None
+            continue
         near = min(drops, key=lambda d: abs(d["seconds"] - seconds_of(r["time"])), default=None)
         same = near and abs(near["seconds"] - seconds_of(r["time"])) <= 2
         r["breakdown"] = near["breakdown"] if same else "none"
@@ -164,11 +168,22 @@ def set_accept(table, time, accept, add=False):
     if not matches:
         if not add:
             raise KeyError(time)
-        matches = [{"time": clock(seconds_of(time)), "breakdown": "none"}]
+        matches = [{"time": clock(seconds_of(time)), "breakdown": "move" if accept == "move" else "none"}]
         rows += matches
     for r in matches:
+        if r.get("accept") and (r["accept"] == "move") != (accept == "move"):
+            raise ValueError("a camera move and a drop can't be switched into each other")
         r["accept"] = accept
     write_rows(table, rows)
+
+
+def remove_move(table, time):
+    """Delete a camera move. Drops are never deleted: they are marked no instead."""
+    rows = read_rows(table)
+    keep = [r for r in rows if not (r["time"] == time and r.get("accept") == "move")]
+    if len(keep) == len(rows):
+        raise KeyError(time)
+    write_rows(table, keep)
 
 
 VIEWS = ("", "A", "B", "C", "D", "E", "F", "G", "H")
@@ -313,7 +328,7 @@ def serve(page, wav, table, port, add=None, choices=None, ready=None):
             # Another website can't send JSON here without permission, which we never give.
             host = self.headers.get("Host", "").rsplit(":", 1)[0]
             if (self.path not in ("/accept", "/view", "/views", "/hold", "/add-to-evaluation",
-                                  "/choose-audio", "/switch-audio") or host not in ("localhost", "127.0.0.1")
+                                  "/choose-audio", "/switch-audio", "/remove") or host not in ("localhost", "127.0.0.1")
                     or self.headers.get("Content-Type") != "application/json"):
                 return self.reply(403, "not allowed")
             if self.path in ("/choose-audio", "/switch-audio"):
@@ -334,6 +349,19 @@ def serve(page, wav, table, port, add=None, choices=None, ready=None):
                 except (ValueError, TypeError) as e:
                     return self.reply(400, str(e))
                 except (audio.AudioError, OSError) as e:
+                    return self.reply(500, str(e))
+            if self.path == "/remove":
+                try:
+                    time = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))["time"]
+                    seconds_of(time)
+                    with lock:
+                        remove_move(table, time)
+                    return self.reply(200, "removed")
+                except KeyError:
+                    return self.reply(404, "there is no camera move at that time")
+                except (ValueError, TypeError, AttributeError):
+                    return self.reply(400, "bad request")
+                except OSError as e:
                     return self.reply(500, str(e))
             if self.path == "/add-to-evaluation":
                 self.rfile.read(int(self.headers.get("Content-Length", 0)))
@@ -376,7 +404,7 @@ def serve(page, wav, table, port, add=None, choices=None, ready=None):
                         raise ValueError
                 else:
                     value = change["accept"]
-                    if value not in ("yes", "no"):
+                    if value not in ("yes", "no", "move"):
                         raise ValueError
                 seconds_of(time)
             except (ValueError, KeyError, TypeError, AttributeError):
@@ -390,7 +418,7 @@ def serve(page, wav, table, port, add=None, choices=None, ready=None):
             except KeyError:
                 return self.reply(404, "this time is not in drops.csv")
             except ValueError as e:
-                return self.reply(409 if self.path == "/view" else 500, str(e))
+                return self.reply(409, str(e))
             except OSError as e:
                 return self.reply(500, str(e))
             self.reply(200, "saved")
@@ -509,9 +537,10 @@ def analyze(source, out, audio_spec=None, kind=None, offset=None, force=False, s
     write_rows(table, rows)
     detectors.save(out / "settings.json", module, s, kind, info)
     write_page(out / "review.html", source, wav, rows, display, f"{info['label']} ({kind} audio)")
-    count = {v: sum(r["accept"] == v for r in rows) for v in ("yes", "no", "")}
+    count = {v: sum(r["accept"] == v for r in rows) for v in ("yes", "no", "", "move")}
     return {"wav": wav, "info": info, "kind": kind, "notes": notes,
-            "summary": f"{len(rows)} drops -> {out}\n{count['yes']} yes, {count['no']} no, {count['']} to review"}
+            "summary": f"{len(rows) - count['move']} drops -> {out}\n{count['yes']} yes, {count['no']} no, {count['']} to review"
+                       + (f", {count['move']} camera moves" if count["move"] else "")}
 
 
 def main():
