@@ -41,14 +41,23 @@ Responses are `no-store`.
 | `POST /add-to-evaluation` | Save as test data (calls `add`; errors returned as text with 500) |
 | `POST /choose-audio` | opens the system Open dialog for an audio file |
 | `POST /switch-audio` | `{file|track, channel, kind}`: rerun analysis with other audio |
+| `POST /hello` | `{}` → `{id}`: a page has opened (secret id) |
+| `POST /alive` | `{id}`: check-in; 404 if the id is unknown (the page then says hello again) |
+| `POST /bye` | body = the id as text/plain (from `navigator.sendBeacon`): the page closed. Exempt from the JSON check; Host still checked |
 
 The server refuses switching a camera move into a drop or back.
+
+**Auto-stop:** pages say hello on load, check in every 30 s and when shown again, and say bye on
+`pagehide` (and hello again on a bfcache `pageshow`). Once a page has said hello and none is left,
+`serve` stops after `PAGE_GRACE` (5 s; covers reloads) and returns True. A page silent for
+`PAGE_TIMEOUT` (600 s) counts as closed. No hello ever → runs until Control-C. Tests patch both
+constants. Don't make the timeout short: background tabs' timers are throttled.
 
 ## Page behaviour
 
 - Header: video name, "Audio analyzed" + Change audio button (`#chaudio`, hidden unless
   served with choices), `#savenote` "Your choices save automatically..." (shown only when
-  served), counts chip (`#count`).
+  served; says closing the page stops the server), counts chip (`#count`).
 - Controls: Previous/Next, Next to review, Replay, Selected time, Yes/No, view dropdown,
   + Drop here, + Camera move here, Hold box, Views on boxes, Save as test data (`#test`).
 - Curve: bass level (blue), slow average (grey), dashed `low`/`high` lines, markers per row
@@ -69,7 +78,8 @@ nearest the playhead once anything has played (else the selected one; camera mov
 - Check the element IDs the script uses still exist after changing markup.
 - Syntax-check the script (there's no node): extract the last `<script>` block and run
   `osascript -l JavaScript` on `new Function(source)`.
-- Run `tests/phase3/test_review_views.py`, `tests/phase4/test_moves.py`, `tests/phase4/test_change_audio.py`.
+- Run `tests/phase3/test_review_views.py`, `tests/phase4/test_moves.py`, `tests/phase4/test_change_audio.py`,
+  `tests/phase4/test_auto_stop.py`.
 - Check the look by screenshot: build `tests/phase4/tools/shot.swift` with `swiftc`, serve a
   scratch copy (`drop_finder.py VIDEO --review --port N -o <scratch>`), run
   `shot http://localhost:N out.png 1280 700`. Never serve the owner's own results for this.

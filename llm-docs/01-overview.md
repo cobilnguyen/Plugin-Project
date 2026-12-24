@@ -14,8 +14,8 @@
 3. **Review.** On the page the user listens to each drop and marks it yes (real drop) or no.
    They can add missed drops, add camera moves (a turn that isn't a drop), set the hold time,
    choose a view per drop, and optionally switch to other audio (Change audio). Every change
-   is saved to `drops.csv` immediately; there is no confirm step. When done, they press
-   Control-C in the terminal window.
+   is saved to `drops.csv` immediately; there is no confirm step. When done, they close
+   the page; the server stops by itself a few seconds later (Control-C also works).
 4. **Make Drops File.** Double-click `3. Make Drops File`. It reuses the last video, turns the
    accepted drops into Position keyframes, writes `Results/<name>/<name>.drops`, and reveals it.
 5. **Resolve.** On the Edit page, drag the **DropReframer** effect onto the whole, uncut clip.

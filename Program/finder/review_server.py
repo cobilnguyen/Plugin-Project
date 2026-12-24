@@ -1,11 +1,14 @@
 """The review page: building review.html from the template, and serving it with its audio.
 
 The server saves each yes/no, view and hold change to drops.csv and effect.json as it is made.
+It stops by itself once every page it served has been closed (see serve).
 """
 import html
 import json
 import re
+import secrets
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -17,6 +20,8 @@ from finder.drops_csv import (VIEWS, read_hold, read_rows, read_views, remove_mo
                               set_hold, set_view, set_views)
 
 HERE = Path(__file__).resolve().parent
+PAGE_GRACE = 5  # seconds to wait after the last page closes, in case it is only reloading
+PAGE_TIMEOUT = 600  # a page that hasn't checked in for this long is gone (browser quit or crashed)
 
 
 def write_page(path, source, wav, rows, display, label):
@@ -51,9 +56,46 @@ def review_command(source, out):
 
 def serve(page, wav, table, port, add=None, choices=None, ready=None):
     """Serve the review page and its audio, and save yes/no and view changes. ready(url) is
-    called once the page can be opened."""
+    called once the page can be opened.
+
+    Each open page says hello (gets an id), checks in every 30 s, and says bye when it closes.
+    Once a page has said hello and none is left, the server stops after PAGE_GRACE seconds (a
+    reload says bye then hello). A page silent for PAGE_TIMEOUT counts as closed. Control-C
+    still stops it. Returns True if it stopped because the pages were closed."""
     lock = threading.Lock()
     served = {"wav": wav}
+    pages_lock = threading.Lock()
+    pages = {}  # page id -> last check-in (time.monotonic)
+    state = {"seen": False, "empty_since": None, "closed": False}
+
+    def page_event(kind, pid=None):
+        """hello → new id; alive/bye → whether the id was known."""
+        with pages_lock:
+            if kind == "hello":
+                pid = secrets.token_urlsafe(16)
+                pages[pid] = time.monotonic()
+                state["seen"], state["empty_since"] = True, None
+                return pid
+            if pid not in pages:
+                return False
+            if kind == "alive":
+                pages[pid] = time.monotonic()
+            else:
+                del pages[pid]
+                if not pages:
+                    state["empty_since"] = time.monotonic()
+            return True
+
+    def all_closed():
+        now = time.monotonic()
+        with pages_lock:
+            for pid, seen in list(pages.items()):
+                if now - seen > PAGE_TIMEOUT:
+                    del pages[pid]
+                    if not pages:
+                        state["empty_since"] = now - PAGE_GRACE
+            since = state["empty_since"]
+            return state["seen"] and not pages and since is not None and now - since >= PAGE_GRACE
 
     class Handler(BaseHTTPRequestHandler):
         def reply(self, status, text, kind="text/plain"):
@@ -68,10 +110,24 @@ def serve(page, wav, table, port, add=None, choices=None, ready=None):
         def do_POST(self):
             # Another website can't send JSON here without permission, which we never give.
             host = self.headers.get("Host", "").rsplit(":", 1)[0]
-            if (self.path not in ("/accept", "/view", "/views", "/hold", "/add-to-evaluation",
-                                  "/choose-audio", "/switch-audio", "/remove") or host not in ("localhost", "127.0.0.1")
+            if self.path == "/bye" and host in ("localhost", "127.0.0.1"):
+                # Sent by navigator.sendBeacon as text/plain; the body is the page's secret id.
+                pid = self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 100)).decode(errors="replace")
+                return self.reply(200 if page_event("bye", pid) else 404, "bye")
+            if (self.path not in ("/accept", "/view", "/views", "/hold", "/add-to-evaluation", "/choose-audio",
+                                  "/switch-audio", "/remove", "/hello", "/alive")
+                    or host not in ("localhost", "127.0.0.1")
                     or self.headers.get("Content-Type") != "application/json"):
                 return self.reply(403, "not allowed")
+            if self.path in ("/hello", "/alive"):
+                body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                if self.path == "/hello":
+                    return self.reply(200, json.dumps({"id": page_event("hello")}), "application/json")
+                try:
+                    pid = json.loads(body)["id"]
+                except (ValueError, KeyError, TypeError):
+                    return self.reply(400, "bad request")
+                return self.reply(200, "ok") if page_event("alive", pid) else self.reply(404, "unknown page")
             if self.path in ("/choose-audio", "/switch-audio"):
                 body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
                 if not choices:
@@ -219,10 +275,28 @@ def serve(page, wav, table, port, add=None, choices=None, ready=None):
             pass
 
     with ThreadingHTTPServer(("127.0.0.1", port), Handler) as server:
-        print(f"Review page: http://localhost:{server.server_port}  (Ctrl-C to stop)", flush=True)
+        print(f"Review page: http://localhost:{server.server_port}  (stops when you close the page, or Ctrl-C)",
+              flush=True)
+        done = threading.Event()
+
+        def watch():
+            while not done.wait(1):
+                if all_closed():
+                    state["closed"] = True
+                    server.shutdown()
+                    return
+
+        threading.Thread(target=watch, daemon=True).start()
         if ready:
             ready(f"http://localhost:{server.server_port}")
         try:
             server.serve_forever()
         except KeyboardInterrupt:
             pass
+        finally:
+            done.set()
+        with lock:  # let a save that is being written finish
+            pass
+        if state["closed"]:
+            print("The review page was closed, so it has stopped.", flush=True)
+        return state["closed"]

@@ -54,6 +54,7 @@ PyAV on a Mac), `DROP_REFRAMER_NO_REVEAL=1` (launcher doesn't open Finder/Explor
 .venv/bin/python tests/phase4/test_change_audio.py    # Change audio with a separate file; needs swiftc
 .venv/bin/python tests/phase4/test_moves.py           # camera moves
 .venv/bin/python tests/phase4/test_cache.py           # cache clean-up and --clear-cache (sparse files)
+.venv/bin/python tests/phase4/test_auto_stop.py       # review server stops when its pages close; WebKit part needs swiftc
 .venv/bin/python tests/phase3/test_keyframes.py       # keyframe plan, frame rates, .setting
 .venv/bin/python tests/phase3/test_review_views.py    # review server: views, hold
 .venv/bin/python tests/phase3/test_kernel.py          # kernel vs KartaVR (needs KartaVR installed)

@@ -121,8 +121,8 @@ review. The page explains the rest of its controls.
 
 When you've finished reviewing:
 
-1. Close the review page.
-2. Click the 2. Find Drops window, press **Control-C** to stop it, and press **Return** to close it.
+1. Close the review page. The 2. Find Drops window stops it by itself a few seconds later.
+2. Press **Return** in that window to close it.
 3. Go on to step 4.
 
 **Only if you want to use other audio.** The **Change audio** button, at the top next to
@@ -185,7 +185,7 @@ add a camera move, change the hold, or switch to a mixer recording.
 1. Double-click **2. Find Drops** and choose the same video. The review page opens with all your
    earlier choices. (It doesn't listen to the set again.)
 2. Make your changes. To use other audio, use **Change audio** (step 3).
-3. Stop the review page (Control-C, then Return) and double-click **3. Make Drops File**. Press
+3. Close the review page, press Return in the 2. Find Drops window, and double-click **3. Make Drops File**. Press
    Return to use the same video. The drops file is replaced.
 4. In Resolve, select the clip that has DropReframer on it. **Move the playhead once**, then
    click **Load Drops**. The camera moves are replaced with the new ones, and the views you aimed
@@ -250,7 +250,7 @@ Program):
 |---|---|
 | `python3 Program/install.py` (Mac), `py Program\install.py` (Windows) | Install or update. `--uninstall` removes the effect, `.venv` and the cache. `--no-resolve` sets up Python only. `--resolve-dir DIR` names Resolve's Fusion folder if it isn't in the usual place. |
 | `PY Program/drop_finder.py VIDEO` | Find the drops. Results go to `Results/<video name>/`. |
-| `PY Program/drop_finder.py VIDEO --review` | Serve the review page at `http://localhost:8360`. Ctrl-C stops it. |
+| `PY Program/drop_finder.py VIDEO --review` | Serve the review page at `http://localhost:8360`. Stops when the page is closed, or with Ctrl-C. |
 | `PY Program/drop_finder.py VIDEO --list-audio` | List the video's audio tracks and channels, with short samples. |
 | `PY Program/drop_finder.py VIDEO --audio 2:L` | Analyze track 2, left channel. `--audio mixer.wav` analyzes a separate file, synced automatically (or give `--offset SECONDS`). `--kind room` or `--kind mixed` sets the kind of sound; line is the default. |
 | `PY Program/make_drops.py VIDEO` | Write `Results/<name>/<name>.drops`. `--hold SECONDS` overrides the page's hold. `--fps 30000/1001` sets the timeline frame rate if it differs from the video's. |
