@@ -1,0 +1,59 @@
+# 360 Drop Reframer
+
+> Free DaVinci Resolve tool: a Python Drop Finder finds bass drops in a DJ set's audio, the user reviews them in a browser, and a Fusion Fuse (DropReframer) keyframes a 360° reframe that turns to the crowd on each drop. macOS and Windows, Resolve 21.2 free. Working version: commit 29e49d3; only detector and UI/UX work from here.
+
+## Docs (this folder)
+- [README.md](README.md): scope, status, reading order
+- [01-overview.md](01-overview.md): workflow, glossary, layout
+- [02-architecture.md](02-architecture.md): modules and call flows
+- [03-data-formats.md](03-data-formats.md): drops.csv, settings.json, effect.json, .drops, keyframes.csv, phrase.csv, sets.json, cache files
+- [04-drop-detection.md](04-drop-detection.md): detectors, evaluation, experiments
+- [05-audio-and-cache.md](05-audio-and-cache.md): audio reading, timing, sync, cache
+- [06-review-page.md](06-review-page.md): review server and page
+- [07-resolve-effect.md](07-resolve-effect.md): the Fuse and Load Drops
+- [08-development.md](08-development.md): commands, tests, rules, gotchas
+
+## User entry points
+- Mac/1. Install.command, Windows/1. Install.bat: run Program/install.py with the system Python (Mac: also clears quarantine, asks for command line tools; Windows: offers winget Python)
+- Mac/2. Find Drops.command, Windows/2. Find Drops.bat: .venv python Program/launcher.py find
+- Mac/3. Make Drops File.command, Windows/3. Make Drops File.bat: .venv python Program/launcher.py make
+- Mac/4. Uninstall.command, Windows/4. Uninstall.bat: system Python Program/install.py --uninstall
+- INSTALL.md: user guide
+
+## Program/ (scripts)
+- Program/launcher.py: what the double-click files run; find (Open dialog, analyze or reopen, serve review page, open browser) and make (reuse last video, run make_drops.py, reveal the file)
+- Program/drop_finder.py: Drop Finder CLI; analyze(), reopen(), merge(), retime(), add_to_evaluation(), AudioChoices (Change audio), tidy_cache()
+- Program/make_drops.py: reviewed drops.csv -> <video>.drops and keyframes.csv
+- Program/find_drops_experimental.py: EXPERIMENTAL Drop Finder (Results/<name>/experimental/, --review on 8361, --report)
+- Program/install.py: install (.venv, requirements, copy Fuse and .setting into Resolve), --uninstall, --clear-cache [--all]
+- Program/paths.py: ROOT, RESULTS, CACHE, per-OS Resolve folder, venv python, command quoting, Open dialog, reveal in Finder/Explorer
+- Program/requirements.txt: numpy; av (PyAV) on non-macOS
+
+## Program/finder/ (Drop Finder internals)
+- Program/finder/audio.py: track listing, MP4 edit-list/priming timing, extraction (afconvert or PyAV) to 12 kHz WAV, analysis copy, Reader, prepare()
+- Program/finder/sync.py: aligning a separate audio file to the video (onset match, GCC-PHAT checkpoints, drift fit)
+- Program/finder/cache.py: cache keys, groups, automatic clean-up (test sets kept, 5 GB limit), clear()
+- Program/finder/drops_csv.py: read/write drops.csv and effect.json, one change at a time
+- Program/finder/review_server.py: builds review.html from the template; local HTTP server for the review page
+- Program/finder/review_template.html: the review page (HTML, CSS, JS in one file)
+- Program/finder/detectors/__init__.py: detector registry and contract; load(), save()
+- Program/finder/detectors/bass_rms.py: the working detector (DEFAULT)
+- Program/finder/detectors/bass_phrase.py: EXPERIMENTAL detector: bass_rms's drops plus beat, phrase and build-up measurements
+- Program/finder/detectors/experimental.json: names the experimental detector
+
+## Program/drops/ (keyframes)
+- Program/drops/keyframes.py: plan() turns accepted drops into visits and Position keyframes; video_timing()
+- Program/drops/effect_setting.py: the Fuse's control list; builds .setting effect files (used by tests and the old per-set route)
+
+## Program/resolve/ (Resolve side)
+- Program/resolve/DropReframer.fuse: the Fuse (Lua + DCTL kernel): unwarp, views A-H, Position, Load Drops
+- Program/resolve/DropReframer.setting: wraps the Fuse as an Edit page effect
+
+## Program/evaluation/
+- Program/evaluation/evaluate.py: scores a detector against reviewed test sets
+- Program/evaluation/sets.json: the test sets (video, reviewed csv, audio, kind)
+- Program/evaluation/sets/*.csv: reviewed drops.csv copies (HeTheySet, NiionMitis)
+
+## tests/ (not in the ZIP)
+- tests/temp_cache.py: gives a test run its own temporary cache
+- tests/phase0..phase4/, tests/experiments/: see 08-development.md

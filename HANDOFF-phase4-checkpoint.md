@@ -2,11 +2,11 @@
 
 You are picking up a DaVinci Resolve plugin project at /Users/cobinguyen/Plugin Project. It reframes 360 video of DJ sets: the camera stays on the DJ, turns to the crowd on each drop, then comes back. Target: Resolve 21.2 free edition, macOS (Apple M1) and Windows.
 
-**Read SPEC.md first.** It is the source of truth. For this work, read section 9's "Phase 4 results" in full (decisions, every change, what was tested), then section 5's "Updating the detector" and "Cache", then section 11. Earlier sections name files by older paths. Two entries in the phase 4 results give the mapping: "Folder layout" (`output/` became `Results/`, code moved into `Program/`) and "Tidier download and code grouped by role" (modules moved into `Program/finder/` and `Program/drops/`).
+**Start with `llm-docs/README.md`** (LLM-oriented reference: scope, module map, data formats, detector, review page, effect, tests). Keep it current when you change something it describes. **Then read SPEC.md.** It is the source of truth. For this work, read section 9's "Phase 4 results" in full (decisions, every change, what was tested), then section 5's "Updating the detector" and "Cache", then section 11. Earlier sections name files by older paths. Two entries in the phase 4 results give the mapping: "Folder layout" (`output/` became `Results/`, code moved into `Program/`) and "Tidier download and code grouped by role" (modules moved into `Program/finder/` and `Program/drops/`).
 
 ## Where things stand
 
-**Working version (owner, 2026-12-23):** commit `29e49d3` ("Phase 4: Cleaning up instructions From here the program is now usable"), pushed to `origin/main`, is the working version of the plugin system. The working tree was clean at handoff. From here on, only two kinds of work: improvements and experimental ideas for the drop detector (in the experimental detector first), and UI/UX adjustments. Anything else (new features, changes to the Resolve effect's behaviour, the install route, file formats) needs the owner's go-ahead first. Keep the working path's behaviour unchanged unless the owner decides otherwise, and check it as before (`evaluate.py` output, the install rehearsal, all tests).
+**Working version (owner, 2026-12-23):** commit `29e49d3` ("Phase 4: Cleaning up instructions From here the program is now usable"), pushed to `origin/main`, is the working version of the plugin system. Since then there are uncommitted changes (see "Since `29e49d3`" below); the owner commits. From here on, only two kinds of work: improvements and experimental ideas for the drop detector (in the experimental detector first), and UI/UX adjustments. Anything else (new features, changes to the Resolve effect's behaviour, the install route, file formats) needs the owner's go-ahead first. Keep the working path's behaviour unchanged unless the owner decides otherwise, and check it as before (`evaluate.py` output, the install rehearsal, all tests).
 
 Phase 4 is built and everything below is in `29e49d3`. Everything the phase asked for is done: installer, install guide, licence, credits, and the review screen and evaluation tools in the download. **The checkpoint is not done:** an install on a Mac that has never had the tool. The owner has no such Mac yet and will do it later. There is no phase 5: section 9 ends at phase 4. Section 10's ideas count as new work unless they're detector improvements; ask what the owner wants next.
 
@@ -44,6 +44,16 @@ The full test suite passed just before the commit: every Python and Lua test, th
 
 **Still to check, by the owner:** the real GitHub ZIP downloaded in a browser (not yet done since this push), and that a fresh download with an older Results folder moved in reopens a set. The copies in ~/Downloads are all from before `29e49d3`.
 
+### Since `29e49d3` (2026-12-23, not committed)
+
+- **`llm-docs/`: documentation for LLM agents** (SPEC: "Documentation for LLM agents").
+  - `README.md` gives scope, status and reading order; `llms.txt` maps every file; `01-overview` to `08-development` cover the workflow, modules, data formats, detection, audio and cache, the review page, the Resolve effect, and dev rules and tests.
+  - Checked against the code at `29e49d3`: endpoint payloads, every CLI flag, and the links between doc files.
+  - Update the docs when you change something they describe. Where they disagree, the code wins, then SPEC.
+- **`.gitattributes`:** added `llm-docs/ export-ignore`. A `git archive` built from the working files leaves out `llm-docs/`, `tests/`, SPEC and the handoffs, and still ships `Program/`.
+- **Download contents stay as they are (owner):** reviewing the shipped files found only `Program/evaluation/evaluate.py`, `sets.json` and `sets/*.csv` unnecessary for users (`sets.json` shows the owner's `~/Desktop/...` paths; nothing breaks without them). The owner chose to keep shipping them. Don't raise it again unless something changes.
+- Status: SPEC and this handoff were updated. No code changed, so no tests were rerun.
+
 ### Done earlier beyond the phase, at the owner's request (all in SPEC)
 
 - Windows support: PyAV decoder, Windows folders, `.bat` files. **Nothing has run on Windows.**
@@ -73,7 +83,8 @@ Program/  scripts that run: launcher.py, install.py (--uninstall, --clear-cache)
   evaluation/        evaluate.py, sets.json, sets/ (HeTheySet.csv, NiionMitis.csv)
 Results/  one folder per video (gitignored); experimental results in Results/<name>/experimental/
 tests/    phase0-phase4, experiments/ (test_bass_phrase.py), temp_cache.py; left out of the ZIP by
-          export-ignore, with SPEC.md and HANDOFF-*.md
+          export-ignore, with SPEC.md, HANDOFF-*.md and llm-docs/
+llm-docs/ documentation for LLM agents (README.md, llms.txt, 01-08)
 .venv     at the top level (dev venv: Homebrew Python 3.15)
 ```
 
