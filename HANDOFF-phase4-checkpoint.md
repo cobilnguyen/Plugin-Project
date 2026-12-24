@@ -52,7 +52,15 @@ The full test suite passed just before the commit: every Python and Lua test, th
   - Update the docs when you change something they describe. Where they disagree, the code wins, then SPEC.
 - **`.gitattributes`:** added `llm-docs/ export-ignore`. A `git archive` built from the working files leaves out `llm-docs/`, `tests/`, SPEC and the handoffs, and still ships `Program/`.
 - **Download contents stay as they are (owner):** reviewing the shipped files found only `Program/evaluation/evaluate.py`, `sets.json` and `sets/*.csv` unnecessary for users (`sets.json` shows the owner's `~/Desktop/...` paths; nothing breaks without them). The owner chose to keep shipping them. Don't raise it again unless something changes.
-- Status: SPEC and this handoff were updated. No code changed, so no tests were rerun.
+- **Review page stops by itself when closed (owner asked; UI/UX)** (SPEC: "Review page stops by itself when closed").
+  - `Program/finder/review_server.py`: pages `POST /hello` (→ secret id), `/alive` every 30 s and when shown again, and `/bye` on `pagehide` via `navigator.sendBeacon` (text/plain body = the id; exempt from the JSON check, Host still checked).
+  - Once a page has said hello and none is left, `serve` stops after `PAGE_GRACE` = 5 s and returns True. Reloads, including Change audio's, say bye then hello within milliseconds, so they don't stop it. A page silent for `PAGE_TIMEOUT` = 10 min counts as closed. It's kept long because Chrome throttles background tabs' timers to about once a minute. If no page ever opens, it runs until Control-C. Control-C still works.
+  - It waits for a save being written before returning, then prints "The review page was closed, so it has stopped."
+  - Script added near `#savenote` in `review_template.html`.
+  - Wording changed in `launcher.py`'s message, the page's save note, and INSTALL.md step 3 and "Changing a set": close the page, then press Return in the window.
+  - Tests: new `tests/phase4/test_auto_stop.py` (about 25 s), which also builds `tests/phase4/tools/close_page.swift` and runs it against a real WebKit page: the bye arrives 0.2 s after leaving, and a reload keeps the server up. It passed three runs in a row. `test_moves`, `test_review_views`, `test_change_audio` and the full `test_install` pass. Python 3.9 compile OK; the page script was syntax-checked with `osascript`.
+  - **Not yet tried:** Chrome, Firefox, Windows. The owner was asked to close a review tab in Chrome and check that the Find Drops window says it stopped.
+- `llm-docs/` updated for it (01, 06, 08), and SPEC has entries for both of the above.
 
 ### Done earlier beyond the phase, at the owner's request (all in SPEC)
 
@@ -122,6 +130,7 @@ Dev commands: `.venv/bin/python Program/drop_finder.py VIDEO`, `... Program/make
 .venv/bin/python tests/phase4/test_change_audio.py    # needs swiftc (phase 2 compose helper)
 .venv/bin/python tests/phase4/test_moves.py
 .venv/bin/python tests/phase4/test_cache.py           # cache clean-up and --clear-cache, sparse files
+.venv/bin/python tests/phase4/test_auto_stop.py       # review server stops when its pages close; ~25 s; WebKit part needs swiftc
 .venv/bin/python tests/phase3/test_keyframes.py
 .venv/bin/python tests/phase3/test_review_views.py
 .venv/bin/python tests/phase3/test_kernel.py          # needs KartaVR
@@ -150,7 +159,8 @@ To check the review page's look, build `tests/phase4/tools/shot.swift` (WebKit s
 4. **More reviewed sets** are the next step for the detector (the scorer waits for 4-5). A room-audio set would also allow the room settings to be tuned for the first time.
 5. **Analysing above 6 kHz for risers:** not decided. The recommended route ("Option B") is a separate high-band measurement for the experimental detector only: a few MB per set, cached, with the working path unchanged. The alternative is raising the shared 12 kHz rate, which changes `bass_rms`'s results slightly, roughly doubles analysis time and cache size, and needs every set's audio read again.
 6. **Unexplained:** on NiionMitis, 2 of the 27 detected drops marked yes aren't matched when `evaluate.py` reruns the detector.
-7. **Housekeeping:** `HANDOFF-phase4.md` and this file are committed but left out of the ZIP. The owner may want them out of the repo.
+7. **Auto-stop in other browsers:** only WebKit has been tested. Ask whether the owner tried closing the review page in Chrome (and later, on Windows).
+8. **Housekeeping:** `HANDOFF-phase4.md` and this file are committed but left out of the ZIP. The owner may want them out of the repo.
 
 ## Gotchas
 
